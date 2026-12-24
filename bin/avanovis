@@ -1,0 +1,16 @@
+#!/usr/bin/env python3
+"""CLI / Desktop entry launcher for Avanovis (آوانویس)."""
+
+import sys
+from pathlib import Path
+
+# Support both packaged install (/usr/lib/avanovis) and running directly from source checkout
+for candidate in ("/usr/lib/avanovis", str(Path(__file__).resolve().parent.parent)):
+    if Path(candidate, "avanovis", "app.py").exists() and candidate not in sys.path:
+        sys.path.insert(0, candidate)
+        break
+
+from avanovis.app import main
+
+if __name__ == "__main__":
+    raise SystemExit(main())

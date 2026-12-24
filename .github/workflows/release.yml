@@ -1,0 +1,117 @@
+name: Build & Release Debian Package
+
+on:
+  push:
+    branches: ["main"]
+    tags: ["v*"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v1.0.0)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  test-and-build-deb:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Verify Python syntax & run unit tests
+        run: |
+          python3 -m compileall -q avanovis bin tests
+          python3 -m unittest discover -s tests -v
+
+      - name: Determine package version
+        id: ver
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+          elif [[ -n "${{ github.event.inputs.tag }}" ]]; then
+            TAG="${{ github.event.inputs.tag }}"
+          else
+            VER="$(python3 -c 'from avanovis import APP_VERSION; print(APP_VERSION)')"
+            TAG="v${VER}"
+          fi
+          CLEAN_VER="${TAG#v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${CLEAN_VER}" >> "$GITHUB_OUTPUT"
+
+      - name: Build .deb package
+        run: |
+          chmod +x packaging/build_deb.sh bin/avanovis
+          ./packaging/build_deb.sh "${{ steps.ver.outputs.version }}" dist
+
+      - name: Validate .deb structure & installability metadata
+        run: |
+          DEB="dist/avanovis_${{ steps.ver.outputs.version }}_all.deb"
+          test -f "$DEB"
+          echo "=== Contents ==="
+          dpkg-deb --contents "$DEB"
+          echo "=== Info ==="
+          dpkg-deb --info "$DEB"
+          # Ensure required files exist inside package
+          dpkg-deb --contents "$DEB" | grep -q "./usr/bin/avanovis"
+          dpkg-deb --contents "$DEB" | grep -q "./usr/share/applications/avanovis.desktop"
+          dpkg-deb --contents "$DEB" | grep -q "./usr/share/avanovis/ui/index.html"
+          dpkg-deb --contents "$DEB" | grep -q "./usr/share/avanovis/ui/fonts/Vazirmatn-Regular.ttf"
+          dpkg-deb --contents "$DEB" | grep -q "./usr/share/avanovis/icons/avanovis-tray-idle.svg"
+          # Compute SHA256 checksum
+          (cd dist && sha256sum "avanovis_${{ steps.ver.outputs.version }}_all.deb" > "avanovis_${{ steps.ver.outputs.version }}_all.deb.sha256")
+          cat "dist/avanovis_${{ steps.ver.outputs.version }}_all.deb.sha256"
+
+      - name: Smoke-test deb installation on Ubuntu
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y "./dist/avanovis_${{ steps.ver.outputs.version }}_all.deb"
+          avanovis --version
+          avanovis --help >/dev/null
+          python3 -c "import sys; sys.path.insert(0, '/usr/lib/avanovis'); import avanovis.app, avanovis.bridge, avanovis.tray, avanovis.overlay, avanovis.wayland, avanovis.gemini_live, avanovis.gemini_transcribe, avanovis.cleanup; print('Installed imports OK')"
+
+      - name: Upload .deb artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: avanovis-deb
+          path: dist/*
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.ver.outputs.tag }}"
+          DEB="dist/avanovis_${{ steps.ver.outputs.version }}_all.deb"
+          SHA="${DEB}.sha256"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$DEB" "$SHA" --clobber
+          else
+            cat > /tmp/release_notes.md <<NOTES
+          نسخه آماده نصب **آوانویس (Avanovis) ${TAG}** برای اوبونتو (سازگار با Wayland).
+
+          ### نصب سریع
+          \`\`\`bash
+          sudo apt install ./avanovis_${{ steps.ver.outputs.version }}_all.deb
+          \`\`\`
+
+          ### امکانات اصلی
+          - رابط کاربری ۱۰۰٪ فارسی و راست‌به‌چپ (RTL) با فونت وزیرمتن (آفلاین)
+          - ضبط زنده دو‌زبانه فارسی + انگلیسی با \`gemini-transcribe-live-1\`
+          - تبدیل فایل صوتی با \`gemini-transcribe-1\`
+          - شورتکات سراسری، سینی سیستم (System Tray)، نوار شناور ضبط و درج مستقیم در پنجره فعال (Wayland)
+          - موتور مستقل تمیزکاری متن با پشتیبانی از Gemini و هر API سازگار با OpenAI (9Router، Ollama، OpenRouter و...)
+          NOTES
+            gh release create "$TAG" "$DEB" "$SHA" \
+              --title "آوانویس ${TAG} (Avanovis)" \
+              --notes-file /tmp/release_notes.md
+          fi
