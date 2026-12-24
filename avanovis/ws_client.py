@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import os
+import select
 import socket
 import ssl
 import struct
@@ -204,6 +205,19 @@ class SimpleWebSocket:
     def set_timeout(self, timeout: float | None) -> None:
         if self._sock is not None:
             self._sock.settimeout(timeout)
+
+    def wait_readable(self, timeout: float = 0.5) -> bool:
+        """Return True if buffered bytes or socket data are ready to read without corrupting frame boundaries."""
+        if self._buffer:
+            return True
+        sock = self._sock
+        if sock is None:
+            return False
+        try:
+            readable, _, _ = select.select([sock], [], [], timeout)
+            return bool(readable)
+        except (OSError, ValueError):
+            return False
 
     def _read_bytes(self, n: int) -> bytes:
         if self._buffer:

@@ -1,6 +1,6 @@
 [project]
 name = "avanovis"
-version = "1.0.0"
+version = "1.0.1"
 description = "Lightweight Persian/English speech-to-text desktop app for Ubuntu Wayland"
 readme = "README.md"
 license = { text = "MIT" }

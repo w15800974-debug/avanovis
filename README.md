@@ -32,7 +32,7 @@
 آخرین فایل `.deb` را از بخش [Releases](https://github.com/w15800974-debug/avanovis/releases) دانلود کرده و نصب کنید:
 
 ```bash
-sudo apt install ./avanovis_1.0.0_all.deb
+sudo apt install ./avanovis_1.0.1_all.deb
 ```
 
 سپس از منوی برنامه‌ها **آوانویس** را اجرا کنید یا در ترمینال بنویسید:

@@ -11,7 +11,7 @@ import urllib.parse
 from typing import Callable
 
 from . import GEMINI_WS_URL, MODEL_TRANSCRIBE_LIVE
-from .ws_client import OP_TEXT, SimpleWebSocket, WebSocketClosed, WebSocketError
+from .ws_client import OP_BINARY, OP_TEXT, SimpleWebSocket, WebSocketClosed, WebSocketError
 
 
 class GeminiLiveSession:
@@ -185,6 +185,7 @@ class GeminiLiveSession:
         ws = SimpleWebSocket(self._build_ws_url(), timeout=20.0)
         self._ws = ws
         drain_deadline: float | None = None
+        setup_deadline = time.monotonic() + 20.0
         last_activity_at = time.monotonic()
         try:
             ws.connect()
@@ -194,10 +195,12 @@ class GeminiLiveSession:
             )
             self._sender_thread.start()
 
-            ws.set_timeout(0.5)
+            ws.set_timeout(30.0)
             while not self._cancelled:
+                if not self._ready_event.is_set() and time.monotonic() >= setup_deadline:
+                    raise WebSocketError("پاسخ اولیه (setupComplete) از Gemini Live دریافت نشد.")
                 if self._finish_event.is_set() and drain_deadline is None:
-                    drain_deadline = time.monotonic() + 7.5
+                    drain_deadline = time.monotonic() + 5.5
                 if drain_deadline is not None and time.monotonic() >= drain_deadline:
                     break
                 if (
@@ -206,6 +209,9 @@ class GeminiLiveSession:
                     and self._buffer
                 ):
                     break
+
+                if not ws.wait_readable(0.4):
+                    continue
 
                 try:
                     opcode, payload = ws.recv_message()
@@ -216,7 +222,8 @@ class GeminiLiveSession:
                         continue
                     raise
 
-                if opcode != OP_TEXT:
+                # Gemini BidiGenerateContent returns JSON messages in OP_BINARY (opcode=2) frames
+                if opcode not in (OP_TEXT, OP_BINARY):
                     continue
                 try:
                     msg = json.loads(payload.decode("utf-8", "replace"))

@@ -8,11 +8,17 @@ import threading
 import unittest
 
 from avanovis.gemini_live import GeminiLiveSession
-from avanovis.ws_client import OP_TEXT
+from avanovis.ws_client import OP_BINARY, OP_TEXT
 from tests.test_ws_client import _do_server_handshake, _read_client_frame, _send_server_frame
 
 
-def _start_mock_live_server(mode_expected: str, smart_responses: list[dict], captured: dict) -> tuple[int, threading.Thread]:
+def _start_mock_live_server(
+    mode_expected: str,
+    smart_responses: list[dict],
+    captured: dict,
+    *,
+    server_opcode: int = OP_BINARY,
+) -> tuple[int, threading.Thread]:
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     srv.bind(("127.0.0.1", 0))
     srv.listen(1)
@@ -25,7 +31,7 @@ def _start_mock_live_server(mode_expected: str, smart_responses: list[dict], cap
             captured["req"] = req
             _, setup_raw = _read_client_frame(conn)
             captured["setup"] = json.loads(setup_raw.decode("utf-8"))
-            _send_server_frame(conn, OP_TEXT, json.dumps({"setupComplete": {}}).encode("utf-8"))
+            _send_server_frame(conn, server_opcode, json.dumps({"setupComplete": {}}).encode("utf-8"))
 
             audio_chunks = 0
             while True:
@@ -38,7 +44,7 @@ def _start_mock_live_server(mode_expected: str, smart_responses: list[dict], cap
                     if audio_chunks == 1:
                         _send_server_frame(
                             conn,
-                            OP_TEXT,
+                            server_opcode,
                             json.dumps(
                                 {"serverContent": {"interimInputTranscription": {"text": "سلام داک..."}}}
                             ).encode("utf-8"),
@@ -46,7 +52,7 @@ def _start_mock_live_server(mode_expected: str, smart_responses: list[dict], cap
                 if ri.get("audioStreamEnd"):
                     captured["audio_chunks"] = audio_chunks
                     for resp in smart_responses:
-                        _send_server_frame(conn, OP_TEXT, json.dumps(resp).encode("utf-8"))
+                        _send_server_frame(conn, server_opcode, json.dumps(resp).encode("utf-8"))
                     break
         finally:
             conn.close()
@@ -102,7 +108,7 @@ class TestGeminiLiveSession(unittest.TestCase):
             {"serverContent": {"inputTranscription": {"text": "اولین جمله"}}},
             {"serverContent": {"inputTranscription": {"text": "اولین جمله، نسخه کامل و تمیز با API."}, "turnComplete": True}},
         ]
-        port, t = _start_mock_live_server("SMART", responses, captured)
+        port, t = _start_mock_live_server("SMART", responses, captured, server_opcode=OP_TEXT)
 
         sess = GeminiLiveSession(
             api_key="k",
@@ -117,7 +123,7 @@ class TestGeminiLiveSession(unittest.TestCase):
         self.assertEqual(result, "اولین جمله، نسخه کامل و تمیز با API.")
 
         # SMART delete-all emits None text -> buffer becomes ""
-        sess._mode = "SMART"
+        sess.mode = "SMART"
         sess._apply_final_text(None, "fa-IR")
         self.assertEqual(sess.transcript, "")
 

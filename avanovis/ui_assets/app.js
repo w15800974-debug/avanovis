@@ -235,15 +235,15 @@
     const count = state.waveLevels.length;
     const step = w / count;
     const barW = Math.max(4, step - 6);
-    const recording = state.recState === "recording";
-    ctx.fillStyle = recording ? "#f43f5e" : "#38bdf8";
+    const active = state.recState === "recording" || state.recState === "connecting";
+    ctx.fillStyle = state.recState === "recording" ? "#f43f5e" : state.recState === "connecting" ? "#f59e0b" : "#38bdf8";
 
     for (let i = 0; i < count; i++) {
-      const val = recording ? state.waveLevels[i] : 0.08 + 0.05 * Math.sin(i * 0.45);
+      const val = active ? state.waveLevels[i] : 0.08 + 0.05 * Math.sin(i * 0.45);
       const bh = Math.max(4, val * (h - 14));
       const x = i * step + (step - barW) / 2;
       const y = (h - bh) / 2;
-      ctx.globalAlpha = recording ? 0.4 + 0.6 * val : 0.25;
+      ctx.globalAlpha = active ? 0.4 + 0.6 * val : 0.25;
       ctx.beginPath();
       ctx.roundRect ? ctx.roundRect(x, y, barW, bh, 4) : ctx.rect(x, y, barW, bh);
       ctx.fill();
