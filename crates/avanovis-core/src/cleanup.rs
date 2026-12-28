@@ -477,6 +477,7 @@ pub async fn run_openai_compat_cleanup(
         let client = client.clone();
         let url = url.clone();
         let api_key = api_key.trim().to_string();
+        let norm_base = norm_base.clone();
         async move {
             let mut req = client
                 .post(&url)

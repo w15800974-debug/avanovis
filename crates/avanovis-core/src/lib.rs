@@ -23,6 +23,7 @@ pub const GEMINI_REST_BASE: &str = "https://generativelanguage.googleapis.com";
 pub const GEMINI_WS_URL: &str = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
 
 /// Ensure rustls has a deterministic default crypto provider before any TLS request or WS handshake.
+#[allow(deprecated)]
 pub fn ensure_crypto_provider() {
     let _ = rustls::crypto::ring::default_provider().install_default();
 }
