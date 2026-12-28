@@ -204,10 +204,12 @@ jobs:
           - ارتقای پنجره کوچک شناور به حالت همیشه-رو (\`Always on Top\`) واقعی روی GNOME/Wayland (از طریق XWayland helper) و ویندوز (Win32 \`WS_EX_TOPMOST | WS_EX_NOACTIVATE\`) با قابلیت جابه‌جایی، ذخیره موقعیت، دکمه پین و بستن/لغو بدون دزدیدن فوکوس تایپ
           - اضافه شدن نسخه کامل **ویندوز ۱۰ و ۱۱** با هسته مشترک، System Tray، شورتکات سراسری (\`RegisterHotKey\`)، ضبط صدا (\`sounddevice\`) و درج مستقیم یونیکد (\`SendInput\`)
           NOTES
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" release-assets/* --clobber
+          REPO="${{ github.repository }}"
+          if gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* -R "$REPO" --clobber
           else
             gh release create "$TAG" release-assets/* \
+              -R "$REPO" \
               --title "آوانویس ${TAG} (Avanovis — Ubuntu & Windows)" \
               --notes-file /tmp/release_notes.md
           fi
