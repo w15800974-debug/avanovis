@@ -280,7 +280,7 @@ fn run_cpal_capture(
         }
     };
 
-    let emit_pcm = |pcm: &[u8]| {
+    let emit_pcm = move |pcm: &[u8]| {
         if pcm.is_empty() {
             return;
         }

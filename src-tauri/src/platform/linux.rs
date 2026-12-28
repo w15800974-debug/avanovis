@@ -443,7 +443,11 @@ pub async fn authorize_portal_async(restore_token: &str) -> Result<String, Strin
     }
     let session_handle: String = res1
         .get("session_handle")
-        .and_then(|v| String::try_from(v.clone()).ok())
+        .and_then(|v| match &**v {
+            ZValue::Str(s) => Some(s.to_string()),
+            ZValue::ObjectPath(p) => Some(p.to_string()),
+            _ => None,
+        })
         .ok_or_else(|| "پاسخ Portal فاقد session_handle است.".to_string())?;
     let sess_obj = OwnedObjectPath::try_from(session_handle.clone()).map_err(|e| e.to_string())?;
 
@@ -536,7 +540,10 @@ pub async fn authorize_portal_async(restore_token: &str) -> Result<String, Strin
 
     let new_token = res3
         .get("restore_token")
-        .and_then(|v| String::try_from(v.clone()).ok())
+        .and_then(|v| match &**v {
+            ZValue::Str(s) => Some(s.to_string()),
+            _ => None,
+        })
         .unwrap_or_default();
 
     if let Ok(mut guard) = portal_state().lock() {

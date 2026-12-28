@@ -24,7 +24,9 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
             let ctrl = app.state::<AppController>();
             match event.id().as_ref() {
                 "toggle_record" => ctrl.toggle_recording(true),
-                "cancel_record" => ctrl.cancel_recording(),
+                "cancel_record" => {
+                    let _ = ctrl.cancel_recording();
+                }
                 "toggle_pill" => ctrl.toggle_pill_visibility(),
                 "copy_last" => ctrl.copy_last_transcript(),
                 "show_window" => ctrl.show_main_window(),
