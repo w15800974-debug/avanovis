@@ -88,7 +88,9 @@ jobs:
           OUT_DEB="linux-out/avanovis_${VER}_amd64.deb"
           cp "$SRC_DEB" "$OUT_DEB"
           dpkg-deb --info "$OUT_DEB"
-          dpkg-deb --contents "$OUT_DEB" | grep -q "/usr/bin/avanovis"
+          CONTENTS="$(dpkg-deb --contents "$OUT_DEB")"
+          echo "$CONTENTS"
+          grep -q "usr/bin/avanovis" <<< "$CONTENTS"
           (cd linux-out && sha256sum "avanovis_${VER}_amd64.deb" > "avanovis_${VER}_amd64.deb.sha256")
           cat "linux-out/avanovis_${VER}_amd64.deb.sha256"
           ls -lh linux-out
