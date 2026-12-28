@@ -1,0 +1,78 @@
+{
+  "$schema": "https://schema.tauri.app/config/2.0",
+  "productName": "Avanovis",
+  "mainBinaryName": "avanovis",
+  "version": "2.0.0",
+  "identifier": "io.github.avanovis.app",
+  "build": {
+    "frontendDist": "../ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "security": {
+      "csp": null
+    },
+    "windows": [
+      {
+        "label": "main",
+        "title": "آوانویس (Avanovis) — تبدیل صوت به متن",
+        "url": "index.html",
+        "width": 1120,
+        "height": 760,
+        "minWidth": 820,
+        "minHeight": 580,
+        "center": true,
+        "resizable": true,
+        "visible": true
+      },
+      {
+        "label": "pill",
+        "title": "AvanovisPill",
+        "url": "pill.html",
+        "width": 448,
+        "height": 86,
+        "resizable": false,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "focus": false,
+        "visible": false,
+        "shadow": false
+      }
+    ]
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "shortDescription": "Persian/English speech-to-text desktop app",
+    "longDescription": "Lightweight cross-platform Persian and English speech-to-text app powered by Gemini Live and independent text cleanup engine.",
+    "publisher": "Ali Hajjian",
+    "copyright": "Copyright (c) 2026 Ali Hajjian",
+    "category": "Utility",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.png",
+      "icons/icon.ico"
+    ],
+    "linux": {
+      "deb": {
+        "section": "utils",
+        "priority": "optional",
+        "recommends": [
+          "wl-clipboard",
+          "xclip",
+          "ydotool"
+        ]
+      }
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "displayLanguageSelector": false
+      }
+    }
+  }
+}

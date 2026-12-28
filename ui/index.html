@@ -1,0 +1,639 @@
+<!doctype html>
+<html lang="fa" dir="rtl" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>آوانویس — تبدیل صوت به متن</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Right RTL Sidebar -->
+    <aside class="sidebar">
+      <div class="brand">
+        <img src="avanovis.svg" alt="آوانویس" class="brand-logo" />
+        <div class="brand-text">
+          <div class="brand-title">آوانویس</div>
+          <div class="brand-sub">تبدیل صوت به متن</div>
+        </div>
+      </div>
+
+      <div id="global-status-pill" class="status-pill is-idle">
+        <span class="status-dot"></span>
+        <span id="global-status-text">آماده ضبط</span>
+      </div>
+
+      <nav class="nav-list" aria-label="منوی اصلی">
+        <button class="nav-item is-active" data-tab="live">
+          <svg viewBox="0 0 24 24" class="nav-icon"><path d="M12 14a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v5a3 3 0 0 0 3 3Zm5-3a1 1 0 1 1 2 0 7 7 0 0 1-6 6.92V21h3a1 1 0 1 1 0 2H8a1 1 0 1 1 0-2h3v-3.08A7 7 0 0 1 5 11a1 1 0 1 1 2 0 5 5 0 0 0 10 0Z"/></svg>
+          <span>ضبط زنده</span>
+        </button>
+        <button class="nav-item" data-tab="file">
+          <svg viewBox="0 0 24 24" class="nav-icon"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6Zm-1 1.5L18.5 9H13V3.5ZM12 12a1 1 0 0 1 1 1v4.17l1.29-1.3a1 1 0 1 1 1.42 1.42l-3 3a1 1 0 0 1-1.42 0l-3-3a1 1 0 1 1 1.42-1.42L11 17.17V13a1 1 0 0 1 1-1Z"/></svg>
+          <span>تبدیل فایل صوتی</span>
+        </button>
+        <button class="nav-item" data-tab="history">
+          <svg viewBox="0 0 24 24" class="nav-icon"><path d="M12 3a9 9 0 1 0 8.95 8.1 1 1 0 1 0-1.99.2A7 7 0 1 1 12 5a6.94 6.94 0 0 1 4.95 2.05L15 9h6V3l-2.64 2.64A8.96 8.96 0 0 0 12 3Zm0 4a1 1 0 0 0-1 1v4.41l3.29 3.3a1 1 0 0 0 1.42-1.42L13 11.59V8a1 1 0 0 0-1-1Z"/></svg>
+          <span>تاریخچه</span>
+          <span id="history-count-badge" class="nav-badge hidden">0</span>
+        </button>
+        <button class="nav-item" data-tab="cleanup">
+          <svg viewBox="0 0 24 24" class="nav-icon"><path d="M12 2 14.3 8.2 20.5 10.5 14.3 12.8 12 19 9.7 12.8 3.5 10.5 9.7 8.2 12 2Zm7 13 1.1 2.9 2.9 1.1-2.9 1.1L19 23l-1.1-2.9-2.9-1.1 2.9-1.1L19 15ZM5 14l.9 2.1L8 17l-2.1.9L5 20l-.9-2.1L2 17l2.1-.9L5 14Z"/></svg>
+          <span>تمیزکاری متن</span>
+        </button>
+        <button class="nav-item" data-tab="settings">
+          <svg viewBox="0 0 24 24" class="nav-icon"><path d="M19.14 12.94a7.9 7.9 0 0 0 .06-.94c0-.32-.02-.64-.07-.94l2.03-1.58a.5.5 0 0 0 .12-.61l-1.92-3.32a.5.5 0 0 0-.59-.22l-2.39.96a7.1 7.1 0 0 0-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.48.41l-.36 2.54a7.1 7.1 0 0 0-1.62.94l-2.39-.96a.5.5 0 0 0-.59.22L2.74 8.87a.47.47 0 0 0 .12.61l2.03 1.58c-.05.3-.08.63-.08.94s.02.64.07.94l-2.03 1.58a.5.5 0 0 0-.12.61l1.92 3.32c.12.22.37.3.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.48-.41l.36-2.54a7.1 7.1 0 0 0 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.5.5 0 0 0-.12-.61l-2.01-1.58ZM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2Z"/></svg>
+          <span>تنظیمات</span>
+        </button>
+        <button class="nav-item" data-tab="about">
+          <svg viewBox="0 0 24 24" class="nav-icon"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm1 15h-2v-6h2v6Zm0-8h-2V7h2v2Z"/></svg>
+          <span>درباره برنامه</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="shortcut-hint-card">
+          <div class="shortcut-hint-label">شورتکات سراسری</div>
+          <kbd id="sidebar-shortcut-kbd" dir="ltr">Super + Alt + R</kbd>
+        </div>
+        <button id="btn-toggle-pill" class="secondary-btn compact-btn full-w">نمایش / مخفی نوار شناور</button>
+        <button id="theme-cycle-btn" class="ghost-btn compact-btn full-w">
+          <span id="theme-cycle-label">پوسته: سیستم</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <main class="main-area">
+      <!-- Missing API key banner -->
+      <div id="apikey-banner" class="alert-banner hidden">
+        <div>
+          <strong>کلید Gemini API هنوز تنظیم نشده است.</strong>
+          <span>برای شروع تبدیل صوت به متن، کلید خود را در بخش تنظیمات وارد کنید.</span>
+        </div>
+        <button class="primary-btn compact-btn" data-goto-tab="settings">رفتن به تنظیمات</button>
+      </div>
+
+      <!-- TAB 1: LIVE RECORDING -->
+      <section id="tab-live" class="tab-panel is-active">
+        <header class="page-header">
+          <div>
+            <h1>ضبط زنده</h1>
+            <p class="page-subtitle">تبدیل لحظه‌ای گفتار فارسی و انگلیسی با <code dir="ltr">gemini-transcribe-live-1</code></p>
+          </div>
+          <div class="header-meta">
+            <span id="live-cleanup-chip" class="meta-chip clickable" data-goto-tab="cleanup" title="تغییر مدل تمیزکاری">
+              تمیزکاری: <strong id="live-cleanup-model-label" dir="ltr">gemini-helium</strong>
+            </span>
+          </div>
+        </header>
+
+        <div class="studio-hero card">
+          <div class="record-stage">
+            <div class="record-ring" id="record-ring">
+              <button id="btn-record-main" class="record-btn" aria-label="شروع یا توقف ضبط">
+                <span class="rec-icon-mic">
+                  <svg viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v5a3 3 0 0 0 3 3Zm5-3a1 1 0 1 1 2 0 7 7 0 0 1-6 6.92V21h3a1 1 0 1 1 0 2H8a1 1 0 1 1 0-2h3v-3.08A7 7 0 0 1 5 11a1 1 0 1 1 2 0 5 5 0 0 0 10 0Z"/></svg>
+                </span>
+                <span class="rec-icon-stop"></span>
+              </button>
+            </div>
+            <div class="record-controls">
+              <div class="record-timer-row">
+                <span id="record-timer" dir="ltr">00:00</span>
+                <span id="record-state-label" class="state-caption">برای شروع ضبط کلیک کنید</span>
+              </div>
+              <canvas id="waveform-canvas" width="520" height="58"></canvas>
+              <div class="record-sub-actions">
+                <button id="btn-record-cancel" class="danger-ghost-btn compact-btn hidden">لغو ضبط</button>
+                <span class="hint-inline">پشتیبانی هم‌زمان از فارسی و کلمات انگلیسی داخل جمله</span>
+              </div>
+            </div>
+          </div>
+
+          <div id="interim-bar" class="interim-bar hidden">
+            <span class="interim-badge">پیش‌نمایش زنده</span>
+            <span id="interim-text" class="interim-text" dir="auto"></span>
+          </div>
+        </div>
+
+        <!-- Quick independent cleanup bar -->
+        <div class="card transcript-card">
+          <div class="transcript-toolbar">
+            <div class="quick-toggles">
+              <label class="toggle-chip">
+                <input type="checkbox" id="live-toggle-fix-en" />
+                <span>اصلاح اصطلاحات انگلیسی</span>
+              </label>
+              <label class="toggle-chip">
+                <input type="checkbox" id="live-toggle-clean" />
+                <span>حذف تکرارها و مرتب‌سازی</span>
+              </label>
+            </div>
+
+            <div class="segmented" id="live-variant-tabs">
+              <button data-variant="cleaned" class="is-active">تمیز‌شده</button>
+              <button data-variant="raw">متن خام</button>
+              <button data-variant="diff">مقایسه</button>
+            </div>
+          </div>
+
+          <div id="live-meta-bar" class="meta-bar hidden"></div>
+
+          <textarea id="live-editor" class="transcript-editor" dir="auto" placeholder="متن تبدیل‌شده اینجا نمایش داده می‌شود. همچنین می‌توانید هر متنی را بنویسید یا پیست کنید و روی آن تمیزکاری اجرا کنید..."></textarea>
+          <div id="live-diff-view" class="diff-view hidden" dir="auto"></div>
+
+          <div class="transcript-actions">
+            <div class="action-group">
+              <button id="btn-live-reclean" class="primary-btn">اجرای تمیزکاری</button>
+              <button id="btn-live-revert" class="secondary-btn hidden">بازگشت به متن خام</button>
+            </div>
+            <div class="action-group">
+              <button id="btn-live-copy" class="secondary-btn">کپی متن</button>
+              <button id="btn-live-clear" class="ghost-btn">پاک کردن</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: AUDIO FILE TRANSCRIPTION -->
+      <section id="tab-file" class="tab-panel">
+        <header class="page-header">
+          <div>
+            <h1>تبدیل فایل صوتی</h1>
+            <p class="page-subtitle">رونویسی دقیق فایل‌های صوتی (تا ۸ ساعت) با <code dir="ltr">gemini-transcribe-1</code></p>
+          </div>
+        </header>
+
+        <div class="card">
+          <div id="file-dropzone" class="dropzone" tabindex="0" role="button">
+            <div class="dropzone-icon">
+              <svg viewBox="0 0 24 24"><path d="M12 3a1 1 0 0 1 .7.29l4 4a1 1 0 1 1-1.4 1.42L13 6.41V15a1 1 0 1 1-2 0V6.41L8.7 8.71a1 1 0 1 1-1.4-1.42l4-4A1 1 0 0 1 12 3ZM5 17a1 1 0 0 1 1 1v1h12v-1a1 1 0 1 1 2 0v2a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-2a1 1 0 0 1 1-1Z"/></svg>
+            </div>
+            <div class="dropzone-title">فایل صوتی را اینجا رها کنید یا برای انتخاب کلیک کنید</div>
+            <div class="format-chips" dir="ltr">
+              <span>MP3</span><span>WAV</span><span>M4A</span><span>OGG</span><span>OPUS</span><span>FLAC</span><span>AAC</span><span>WEBM</span><span>AIFF</span>
+            </div>
+            <button id="btn-pick-file" class="primary-btn" style="margin-top:14px">انتخاب فایل صوتی</button>
+          </div>
+
+          <div class="file-options-row">
+            <label class="field-inline">
+              <span>حالت تبدیل:</span>
+              <select id="file-mode-select">
+                <option value="verbatim">دقیق و کلمه‌به‌کلمه (verbatim)</option>
+                <option value="smart">هوشمند و مرتب (smart)</option>
+              </select>
+            </label>
+            <label class="switch-row">
+              <input type="checkbox" id="file-diarization-toggle" />
+              <span>تفکیک گوینده‌ها (Speaker Diarization، تا ۱۵ دقیقه)</span>
+            </label>
+          </div>
+
+          <div id="file-progress-box" class="progress-box hidden">
+            <div class="spinner"></div>
+            <div class="progress-info">
+              <div id="file-progress-title" class="progress-title">در حال پردازش...</div>
+              <div id="file-progress-msg" class="progress-msg"></div>
+            </div>
+            <button id="btn-file-cancel" class="danger-ghost-btn compact-btn">لغو</button>
+          </div>
+        </div>
+
+        <div id="file-result-card" class="card transcript-card hidden">
+          <div class="transcript-toolbar">
+            <div>
+              <h3 id="file-result-name" style="margin:0;font-size:15px">نتیجه تبدیل</h3>
+            </div>
+            <div class="segmented" id="file-variant-tabs">
+              <button data-variant="cleaned" class="is-active">تمیز‌شده</button>
+              <button data-variant="raw">متن خام</button>
+              <button data-variant="diff">مقایسه</button>
+            </div>
+          </div>
+          <textarea id="file-editor" class="transcript-editor" dir="auto"></textarea>
+          <div id="file-diff-view" class="diff-view hidden" dir="auto"></div>
+          <div id="file-segments-box" class="segments-box hidden"></div>
+          <div class="transcript-actions">
+            <div class="action-group">
+              <button id="btn-file-reclean" class="primary-btn">اجرای دوباره تمیزکاری</button>
+              <button id="btn-file-revert" class="secondary-btn hidden">بازگشت به متن خام</button>
+            </div>
+            <div class="action-group">
+              <button id="btn-file-copy" class="secondary-btn">کپی متن</button>
+              <button id="btn-file-export-txt" class="ghost-btn">ذخیره TXT</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: HISTORY -->
+      <section id="tab-history" class="tab-panel">
+        <header class="page-header">
+          <div>
+            <h1>تاریخچه رونویسی‌ها</h1>
+            <p class="page-subtitle">همه متن‌ها همراه با نسخه خام و تمیز‌شده ذخیره می‌شوند</p>
+          </div>
+          <div class="action-group">
+            <button id="btn-history-clear" class="danger-ghost-btn compact-btn">پاک‌سازی همه</button>
+          </div>
+        </header>
+
+        <div class="history-toolbar card">
+          <input type="search" id="history-search" placeholder="جستجو در متن‌ها یا نام فایل..." />
+          <div class="segmented" id="history-filter">
+            <button data-filter="all" class="is-active">همه</button>
+            <button data-filter="live">ضبط زنده</button>
+            <button data-filter="file">فایل صوتی</button>
+          </div>
+        </div>
+
+        <div id="history-list" class="history-list"></div>
+      </section>
+
+      <!-- TAB 4: INDEPENDENT TEXT CLEANUP ENGINE -->
+      <section id="tab-cleanup" class="tab-panel">
+        <header class="page-header">
+          <div>
+            <h1>موتور تمیزکاری متن</h1>
+            <p class="page-subtitle">کاملاً مستقل از بخش صوت‌به‌متن — قابل استفاده با Gemini یا هر API سازگار با OpenAI (بدون CORS)</p>
+          </div>
+        </header>
+
+        <!-- Two independent toggle cards -->
+        <div class="grid-2">
+          <label class="card toggle-feature-card">
+            <div class="toggle-feature-head">
+              <div>
+                <div class="feature-title">اصلاح اصطلاحات و کلمات انگلیسی</div>
+                <div class="feature-desc">تبدیل کلمات انگلیسی فارسی‌شده یا اشتباه‌ضبط‌شده (مثل «داکر»، «ای‌پی‌آی»، «گیت‌هاب») به املای دقیق انگلیسی.</div>
+              </div>
+              <input type="checkbox" id="cleanup-fix-english" class="ios-switch" />
+            </div>
+          </label>
+
+          <label class="card toggle-feature-card">
+            <div class="toggle-feature-head">
+              <div>
+                <div class="feature-title">حذف تکرارها، تپق‌ها و مرتب‌سازی</div>
+                <div class="feature-desc">حذف «امم/اه»، تکرارها و شروع‌های اشتباه و اصلاح نیم‌فاصله و نشانه‌گذاری با حفظ کامل منظور اصلی.</div>
+              </div>
+              <input type="checkbox" id="cleanup-clean-text" class="ios-switch" />
+            </div>
+          </label>
+        </div>
+
+        <!-- Provider Selection -->
+        <div class="card">
+          <h3 class="section-title">ارائه‌دهنده (Provider)</h3>
+          <div class="provider-cards">
+            <button class="provider-card is-active" data-provider="gemini">
+              <div class="provider-name" dir="ltr">Gemini API</div>
+              <div class="provider-desc">مدل‌های جدید Gemini با پشتیبانی کامل از <code dir="ltr">thinking_level</code></div>
+            </button>
+            <button class="provider-card" data-provider="openai_compat">
+              <div class="provider-name" dir="ltr">OpenAI-Compatible</div>
+              <div class="provider-desc">سازگار با 9Router، Ollama، LM Studio، OpenRouter، OpenAI و سرورهای محلی/ابری</div>
+            </button>
+          </div>
+
+          <!-- Gemini Config -->
+          <div id="cleanup-gemini-box" class="provider-config">
+            <div class="grid-2">
+              <div class="field">
+                <label>مدل پیشنهادی</label>
+                <select id="cleanup-gemini-preset"></select>
+              </div>
+              <div class="field">
+                <label>شناسه دقیق مدل (دلخواه)</label>
+                <input type="text" id="cleanup-gemini-model" dir="ltr" placeholder="gemini-helium" />
+              </div>
+            </div>
+            <div class="field">
+              <label>سطح تفکر (Thinking Level)</label>
+              <div class="segmented wide" id="cleanup-gemini-thinking">
+                <button data-level="default">پیش‌فرض</button>
+                <button data-level="minimal">minimal</button>
+                <button data-level="low">low</button>
+                <button data-level="medium">medium</button>
+                <button data-level="high">high</button>
+                <button data-level="xhigh">xhigh</button>
+              </div>
+              <div id="gemini-thinking-hint" class="field-hint"></div>
+            </div>
+            <div class="field">
+              <label>کلید Gemini API مجزا (اختیاری — در صورت خالی بودن از کلید صوت‌به‌متن استفاده می‌شود)</label>
+              <div class="input-with-btn">
+                <input type="password" id="cleanup-gemini-api-key" dir="ltr" placeholder="اختیاری — استفاده از کلید اصلی" />
+                <button class="secondary-btn compact-btn toggle-secret" data-target="cleanup-gemini-api-key">نمایش</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- OpenAI-Compatible Config -->
+          <div id="cleanup-openai-box" class="provider-config hidden">
+            <div class="field">
+              <label>انتخاب سریع سرویس</label>
+              <div id="openai-preset-chips" class="preset-chips"></div>
+            </div>
+            <div class="grid-2">
+              <div class="field">
+                <label>آدرس پایه (Base URL)</label>
+                <input type="text" id="cleanup-openai-base-url" dir="ltr" placeholder="http://localhost:20128/v1" />
+              </div>
+              <div class="field">
+                <label>کلید API (برای Ollama/محلی می‌تواند خالی باشد)</label>
+                <div class="input-with-btn">
+                  <input type="password" id="cleanup-openai-api-key" dir="ltr" placeholder="sk-... (اختیاری برای سرور محلی)" />
+                  <button class="secondary-btn compact-btn toggle-secret" data-target="cleanup-openai-api-key">نمایش</button>
+                </div>
+              </div>
+            </div>
+            <div class="field">
+              <label>مدل</label>
+              <div class="input-with-btn">
+                <input type="text" id="cleanup-openai-model" dir="ltr" list="openai-models-datalist" placeholder="نام مدل را بنویسید یا لیست را دریافت کنید..." />
+                <datalist id="openai-models-datalist"></datalist>
+                <button id="btn-fetch-models" class="secondary-btn compact-btn">دریافت مدل‌ها</button>
+              </div>
+              <div id="openai-preset-hint" class="field-hint"></div>
+            </div>
+            <div class="field">
+              <label>سطح استدلال (Reasoning Effort)</label>
+              <div class="segmented wide" id="cleanup-openai-reasoning">
+                <button data-level="default">پیش‌فرض</button>
+                <button data-level="minimal">minimal</button>
+                <button data-level="low">low</button>
+                <button data-level="medium">medium</button>
+                <button data-level="high">high</button>
+                <button data-level="xhigh">xhigh</button>
+              </div>
+              <div class="field-hint">اگر سروری از پارامتر reasoning_effort پشتیبانی نکند، برنامه خودکار بدون آن دوباره درخواست می‌فرستد.</div>
+            </div>
+          </div>
+
+          <div class="row-actions" style="margin-top:16px">
+            <button id="btn-save-cleanup" class="primary-btn">ذخیره تنظیمات تمیزکاری</button>
+            <button id="btn-test-cleanup" class="secondary-btn">تست زنده موتور تمیزکاری</button>
+          </div>
+          <div id="cleanup-test-result" class="test-result hidden"></div>
+        </div>
+
+        <!-- Standalone Playground -->
+        <div class="card">
+          <h3 class="section-title">ویرایشگر مستقل متن</h3>
+          <p class="field-hint" style="margin-bottom:10px">هر متنی را اینجا بنویسید یا بچسبانید تا فقط موتور تمیزکاری را روی آن اجرا کنید (با امکان بازگشت به متن خام).</p>
+          <textarea id="playground-input" class="transcript-editor compact" dir="auto" placeholder="مثال: امم ببین دیروز روی داکر و گیت‌هاب کار می‌کردم، نه یعنی چیزه، روی فایل CI/CD پروژه..."></textarea>
+          <div class="row-actions" style="margin:10px 0">
+            <button id="btn-playground-run" class="primary-btn">تمیزکاری این متن</button>
+            <button id="btn-playground-copy" class="secondary-btn">کپی خروجی</button>
+          </div>
+          <div id="playground-output-box" class="hidden">
+            <div class="meta-bar" id="playground-meta"></div>
+            <div id="playground-output" class="diff-view" dir="auto"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 5: SETTINGS -->
+      <section id="tab-settings" class="tab-panel">
+        <header class="page-header">
+          <div>
+            <h1>تنظیمات</h1>
+            <p class="page-subtitle">مدیریت کلید API، زبان، میکروفون، شورتکات سراسری و سازگاری Wayland</p>
+          </div>
+        </header>
+
+        <div class="card">
+          <h3 class="section-title">کلید Gemini API</h3>
+          <div class="field">
+            <label>API Key (ذخیره امن با مجوز <code dir="ltr">0600</code> در پوشه کاربری)</label>
+            <div class="input-with-btn">
+              <input type="password" id="cfg-gemini-api-key" dir="ltr" placeholder="AIza..." />
+              <button class="secondary-btn compact-btn toggle-secret" data-target="cfg-gemini-api-key">نمایش</button>
+            </div>
+            <div class="field-hint">
+              از <a href="#" class="ext-link" data-url="https://aistudio.google.com/apikey">Google AI Studio</a> می‌توانید کلید دریافت کنید.
+              مدل ضبط زنده: <code dir="ltr">gemini-transcribe-live-1</code> — مدل فایل صوتی: <code dir="ltr">gemini-transcribe-1</code>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 class="section-title">تشخیص گفتار (فارسی + انگلیسی)</h3>
+          <div class="grid-2">
+            <div class="field">
+              <label>حالت زبان</label>
+              <select id="cfg-stt-language-mode">
+                <option value="auto">خودکار — ترکیبی فارسی و انگلیسی (پیشنهادی)</option>
+                <option value="fa_en">فارسی + انگلیسی (fa-IR, en-US)</option>
+                <option value="fa">فقط فارسی (fa-IR)</option>
+                <option value="en">فقط انگلیسی (en-US)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>حالت ضبط زنده</label>
+              <select id="cfg-stt-live-mode">
+                <option value="VERBATIM">دقیق / خام (VERBATIM — پیشنهادی برای بازگشت به خام)</option>
+                <option value="SMART">هوشمند داخلی مدل (SMART)</option>
+              </select>
+            </div>
+          </div>
+          <div class="field">
+            <div class="label-row">
+              <label>واژگان سفارشی (Custom Vocabulary — کمک به تشخیص دقیق اصطلاحات انگلیسی)</label>
+              <button id="btn-add-suggested-vocab" class="ghost-btn compact-btn">+ افزودن اصطلاحات برنامه‌نویسی</button>
+            </div>
+            <div class="input-with-btn">
+              <input type="text" id="vocab-input" dir="ltr" placeholder="مثلاً: Docker, Kubernetes, FastAPI" />
+              <button id="btn-add-vocab" class="secondary-btn compact-btn">افزودن</button>
+            </div>
+            <div id="vocab-chips" class="vocab-chips"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 class="section-title">میکروفون و رفتار سیستم</h3>
+          <div class="field">
+            <label>دستگاه ورودی صدا (PipeWire / ALSA)</label>
+            <div class="input-with-btn">
+              <select id="cfg-mic-device"></select>
+              <button id="btn-refresh-devices" class="secondary-btn compact-btn">بروزرسانی</button>
+            </div>
+          </div>
+          <div class="switches-grid">
+            <label class="switch-row">
+              <input type="checkbox" id="cfg-auto-clean-dictation" />
+              <span>تمیزکاری خودکار بعد از ضبط با شورتکات</span>
+            </label>
+            <label class="switch-row">
+              <input type="checkbox" id="cfg-show-floating-pill" />
+              <span>فعال‌سازی نوار شناور ضبط روی صفحه</span>
+            </label>
+            <label class="switch-row">
+              <input type="checkbox" id="cfg-overlay-pinned" />
+              <span>ثابت ماندن نوار شناور روی همه پنجره‌ها (Pin)</span>
+            </label>
+            <label class="switch-row">
+              <input type="checkbox" id="cfg-minimize-to-tray" />
+              <span>با بستن پنجره، برنامه در سینی سیستم (Tray) فعال بماند</span>
+            </label>
+            <label class="switch-row">
+              <input type="checkbox" id="cfg-autostart" />
+              <span id="lbl-autostart">اجرای خودکار هنگام ورود به سیستم</span>
+            </label>
+            <label class="switch-row">
+              <input type="checkbox" id="cfg-notify-complete" />
+              <span>نمایش اعلان دسکتاپ پس از پایان تبدیل</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 class="section-title" id="lbl-system-wide-title">شورتکات سراسری و درج مستقیم</h3>
+          <div class="grid-2">
+            <div class="field">
+              <label>شورتکات شروع/توقف ضبط</label>
+              <div class="input-with-btn">
+                <input type="text" id="cfg-global-shortcut" dir="ltr" placeholder="<Super><Alt>r" />
+                <button id="btn-capture-shortcut" class="secondary-btn compact-btn">ضبط کلید</button>
+                <button id="btn-apply-shortcut" class="primary-btn compact-btn">ثبت شورتکات</button>
+              </div>
+              <div class="field-hint" id="cli-hint-row">
+                دستور CLI برای سایر میزکارهای Wayland (KDE / Sway / Hyprland):
+                <code id="cli-cmd-code" dir="ltr">avanovis --toggle-record</code>
+              </div>
+            </div>
+            <div class="field" id="win-input-method-field" style="display:none">
+              <label>روش تایپ / درج متن در ویندوز</label>
+              <select id="cfg-win-input-method">
+                <option value="unicode">تایپ مستقیم یونیکد (پیشنهادی — فارسی/انگلیسی بدون بهم‌ریختگی)</option>
+                <option value="clipboard_paste">جایگزین کلیپ‌بورد + پیست (برای برنامه‌هایی که تایپ مستقیم کار نمی‌کند)</option>
+              </select>
+            </div>
+            <div class="field" id="paste-mode-field">
+              <label>کلید ترکیبی پیست (در حالت کلیپ‌بورد / لینوکس)</label>
+              <select id="cfg-paste-mode">
+                <option value="ctrl_v">Ctrl + V (اکثر برنامه‌ها و مرورگرها)</option>
+                <option value="ctrl_shift_v">Ctrl + Shift + V (ترمینال‌ها)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="switches-grid" style="margin-bottom:14px">
+            <label class="switch-row">
+              <input type="checkbox" id="cfg-global-shortcut-enabled" />
+              <span>فعال‌سازی شورتکات سراسری</span>
+            </label>
+            <label class="switch-row">
+              <input type="checkbox" id="cfg-auto-paste" />
+              <span>درج خودکار در پنجره فعال پس از ضبط</span>
+            </label>
+            <label class="switch-row">
+              <input type="checkbox" id="cfg-copy-to-clipboard" />
+              <span>کپی هم‌زمان در کلیپ‌بورد</span>
+            </label>
+            <label class="switch-row">
+              <input type="checkbox" id="cfg-restore-clipboard" />
+              <span>بازگرداندن محتوای قبلی کلیپ‌بورد پس از درج</span>
+            </label>
+          </div>
+
+          <div class="diag-box">
+            <div class="diag-head">
+              <strong>وضعیت سازگاری سیستم</strong>
+              <button id="btn-authorize-portal" class="primary-btn compact-btn hidden">فعال‌سازی جای‌گذاری خودکار Wayland</button>
+            </div>
+            <div id="diag-badges" class="diag-badges"></div>
+            <p id="diag-tip" class="field-hint" style="margin-top:8px"></p>
+          </div>
+        </div>
+
+        <div class="row-actions" style="margin-top:10px">
+          <button id="btn-save-settings" class="primary-btn">ذخیره همه تنظیمات</button>
+        </div>
+      </section>
+
+      <!-- TAB 6: ABOUT -->
+      <section id="tab-about" class="tab-panel">
+        <div class="about-hero card">
+          <img src="avanovis.svg" alt="آوانویس" class="about-logo" />
+          <h1>آوانویس <span class="about-en" dir="ltr">Avanovis</span></h1>
+          <div class="about-version" id="about-version">نسخه 2.0.0</div>
+          <p class="about-desc">
+            اپلیکیشن دسکتاپ یکپارچه، سبک و حرفه‌ای تبدیل صوت به متن فارسی و انگلیسی ساخته شده با <strong>Tauri v2 (Rust)</strong> برای اوبونتو (سازگار با Wayland) و ویندوز (۱۰ و ۱۱)،
+            مجهز به ضبط زنده با <code dir="ltr">gemini-transcribe-live-1</code>، تبدیل فایل با <code dir="ltr">gemini-transcribe-1</code>
+            و موتور مستقل تمیزکاری متن با پشتیبانی از Gemini و APIهای سازگار با OpenAI.
+          </p>
+
+          <div class="creator-card">
+            <div class="creator-avatar">ع</div>
+            <div class="creator-info">
+              <div class="creator-role">طراحی و توسعه</div>
+              <div class="creator-name">علی حاجیان (Ali Hajjian)</div>
+              <a href="#" class="creator-link ext-link" data-url="https://github.com/w15800974-debug" dir="ltr">
+                https://github.com/w15800974-debug
+              </a>
+            </div>
+            <button class="primary-btn ext-link" data-url="https://github.com/w15800974-debug">مشاهده گیت‌هاب</button>
+          </div>
+
+          <div class="about-links">
+            <button class="secondary-btn ext-link" data-url="https://github.com/w15800974-debug/avanovis">مخزن پروژه در GitHub</button>
+            <button class="ghost-btn ext-link" data-url="https://github.com/w15800974-debug/avanovis/releases">دانلود آخرین نسخه (Ubuntu / Windows)</button>
+          </div>
+
+          <div class="about-badges">
+            <span>Tauri v2 + Rust</span>
+            <span>Ubuntu Wayland Native</span>
+            <span>Windows 10 &amp; 11 (DPI Ready)</span>
+            <span>Always-On-Top Pill</span>
+            <span>Zero-CORS Native Backend</span>
+            <span>فونت وزیرمتن (OFL-1.1)</span>
+            <span>مجوز MIT</span>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- First-run friendly onboarding modal -->
+  <div id="onboarding-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="onboarding-title">
+    <div class="modal-card">
+      <div class="onboarding-head">
+        <img src="avanovis.svg" alt="آوانویس" class="onboarding-logo" />
+        <div>
+          <h2 id="onboarding-title" style="margin:0;font-size:20px">به آوانویس خوش آمدید</h2>
+          <p style="margin:4px 0 0;font-size:13px;color:var(--text-muted)">شروع سریع در کمتر از ۱ دقیقه</p>
+        </div>
+      </div>
+
+      <ol class="onboarding-steps">
+        <li>از <strong>Google AI Studio</strong> یک کلید رایگان <strong>Gemini API</strong> بگیرید.</li>
+        <li>کلید را در کادر زیر بچسبانید و روی <strong>«ذخیره و شروع»</strong> بزنید.</li>
+        <li>هر کجا که بودید با <kbd id="onboarding-shortcut-kbd" dir="ltr">Super + Alt + R</kbd> صحبت کنید تا متن فارسی/انگلیسی مستقیم تایپ شود!</li>
+      </ol>
+
+      <div class="field" style="margin-top:12px">
+        <label>کلید Gemini API</label>
+        <div class="input-with-btn">
+          <input type="password" id="onboarding-api-key" dir="ltr" placeholder="AIza..." />
+          <button type="button" class="secondary-btn compact-btn toggle-secret" data-target="onboarding-api-key">نمایش</button>
+        </div>
+      </div>
+
+      <div class="onboarding-actions">
+        <button type="button" id="btn-onboarding-get-key" class="secondary-btn ext-link" data-url="https://aistudio.google.com/apikey">دریافت کلید رایگان از Google AI Studio</button>
+        <div class="action-group">
+          <button type="button" id="btn-onboarding-skip" class="ghost-btn">فعلاً رد کن</button>
+          <button type="button" id="btn-onboarding-save" class="primary-btn">ذخیره و شروع</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast-container" class="toast-container"></div>
+  <script src="app.js"></script>
+</body>
+</html>

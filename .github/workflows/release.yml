@@ -1,4 +1,4 @@
-name: Build & Release (Ubuntu .deb + Windows)
+name: Build & Release v2 (Tauri v2 — Ubuntu .deb + Windows)
 
 on:
   push:
@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v1.1.0)"
+        description: "Release tag (e.g. v2.0.0)"
         required: false
         type: string
 
@@ -26,17 +26,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Verify Python syntax & run unit tests
-        run: |
-          python3 -m compileall -q avanovis bin tests
-          python3 -m unittest discover -s tests -v
-
-      - name: Determine package version
+      - name: Determine release version
         id: ver
         run: |
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
@@ -44,45 +34,77 @@ jobs:
           elif [[ -n "${{ github.event.inputs.tag }}" ]]; then
             TAG="${{ github.event.inputs.tag }}"
           else
-            VER="$(python3 -c 'from avanovis import APP_VERSION; print(APP_VERSION)')"
+            VER="$(python3 -c 'import json; print(json.load(open("src-tauri/tauri.conf.json"))["version"])')"
             TAG="v${VER}"
           fi
           CLEAN_VER="${TAG#v}"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "version=${CLEAN_VER}" >> "$GITHUB_OUTPUT"
 
-      - name: Build .deb package
-        run: |
-          chmod +x packaging/build_deb.sh bin/avanovis
-          ./packaging/build_deb.sh "${{ steps.ver.outputs.version }}" dist
-
-      - name: Validate .deb structure & checksum
-        run: |
-          DEB="dist/avanovis_${{ steps.ver.outputs.version }}_all.deb"
-          test -f "$DEB"
-          dpkg-deb --contents "$DEB" | grep -q "./usr/bin/avanovis"
-          dpkg-deb --contents "$DEB" | grep -q "./usr/lib/avanovis/avanovis/overlay_x11.py"
-          dpkg-deb --contents "$DEB" | grep -q "./usr/share/applications/avanovis.desktop"
-          dpkg-deb --contents "$DEB" | grep -q "./usr/share/avanovis/ui/index.html"
-          dpkg-deb --contents "$DEB" | grep -q "./usr/share/avanovis/ui/pill.html"
-          dpkg-deb --contents "$DEB" | grep -q "./usr/share/avanovis/ui/fonts/Vazirmatn-Regular.ttf"
-          dpkg-deb --contents "$DEB" | grep -q "./usr/share/avanovis/icons/avanovis-tray-idle.svg"
-          (cd dist && sha256sum "avanovis_${{ steps.ver.outputs.version }}_all.deb" > "avanovis_${{ steps.ver.outputs.version }}_all.deb.sha256")
-          cat "dist/avanovis_${{ steps.ver.outputs.version }}_all.deb.sha256"
-
-      - name: Smoke-test deb installation on Ubuntu
+      - name: Install Ubuntu Tauri v2 & ALSA dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y "./dist/avanovis_${{ steps.ver.outputs.version }}_all.deb"
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libasound2-dev \
+            libssl-dev \
+            pkg-config \
+            patchelf \
+            build-essential \
+            curl \
+            wget \
+            file \
+            xdg-utils
+
+      - name: Setup Node.js (for Tauri CLI)
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: swatinem/rust-cache@v2
+        with:
+          prefix-key: tauri-v2-linux
+
+      - name: Run core unit tests
+        run: cargo test -p avanovis-core
+
+      - name: Build Tauri v2 Linux .deb bundle
+        run: |
+          npx --yes @tauri-apps/cli@2 build --bundles deb
+
+      - name: Collect & validate .deb package
+        run: |
+          VER="${{ steps.ver.outputs.version }}"
+          mkdir -p linux-out
+          SRC_DEB="$(find target/release/bundle/deb -name '*.deb' | head -n 1)"
+          test -n "$SRC_DEB"
+          OUT_DEB="linux-out/avanovis_${VER}_amd64.deb"
+          cp "$SRC_DEB" "$OUT_DEB"
+          dpkg-deb --info "$OUT_DEB"
+          dpkg-deb --contents "$OUT_DEB" | grep -q "/usr/bin/avanovis"
+          (cd linux-out && sha256sum "avanovis_${VER}_amd64.deb" > "avanovis_${VER}_amd64.deb.sha256")
+          cat "linux-out/avanovis_${VER}_amd64.deb.sha256"
+          ls -lh linux-out
+
+      - name: Smoke-test .deb installation on Ubuntu
+        run: |
+          VER="${{ steps.ver.outputs.version }}"
+          sudo apt-get install -y "./linux-out/avanovis_${VER}_amd64.deb"
           avanovis --version
           avanovis --help >/dev/null
-          /usr/bin/python3 -c "import sys; sys.path.insert(0, '/usr/lib/avanovis'); import avanovis.app, avanovis.bridge, avanovis.tray, avanovis.overlay, avanovis.overlay_x11, avanovis.wayland, avanovis.gemini_live, avanovis.gemini_transcribe, avanovis.cleanup; print('Installed Linux imports OK')"
 
       - name: Upload Ubuntu .deb artifact
         uses: actions/upload-artifact@v4
         with:
           name: avanovis-linux
-          path: dist/*
+          path: linux-out/*
 
   build-windows:
     runs-on: windows-latest
@@ -90,12 +112,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Determine package version
+      - name: Determine release version
         id: ver
         shell: pwsh
         run: |
@@ -106,63 +123,58 @@ jobs:
           } elseif ($inputTag) {
             $tag = $inputTag
           } else {
-            $v = python -c "from avanovis import APP_VERSION; print(APP_VERSION)"
+            $v = (Get-Content "src-tauri\tauri.conf.json" -Raw | ConvertFrom-Json).version
             $tag = "v$v"
           }
           $cleanVer = $tag.TrimStart("v")
           "tag=$tag" >> $env:GITHUB_OUTPUT
           "version=$cleanVer" >> $env:GITHUB_OUTPUT
 
-      - name: Install Windows dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements-win.txt
+      - name: Setup Node.js (for Tauri CLI)
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
 
-      - name: Verify Python syntax & run unit tests on Windows
-        run: |
-          python -m compileall -q avanovis tests
-          python -m unittest discover -s tests -v
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
 
-      - name: Build standalone Windows app with PyInstaller
-        run: |
-          pyinstaller packaging/avanovis.spec --noconfirm --clean
+      - name: Cache Rust build
+        uses: swatinem/rust-cache@v2
+        with:
+          prefix-key: tauri-v2-win
 
-      - name: Verify Windows executable & create portable zip
+      - name: Run core unit tests on Windows
+        run: cargo test -p avanovis-core
+
+      - name: Build Tauri v2 Windows NSIS installer & native binary
+        run: npx --yes @tauri-apps/cli@2 build --bundles nsis
+
+      - name: Package lightweight installer & standalone portable zip
         shell: pwsh
         run: |
           $ver = "${{ steps.ver.outputs.version }}"
-          $exe = "dist\Avanovis\Avanovis.exe"
-          if (-not (Test-Path $exe)) { throw "Missing $exe" }
           New-Item -ItemType Directory -Force -Path "win-out" | Out-Null
-          $zip = "win-out\Avanovis-$ver-windows-x64-portable.zip"
-          Compress-Archive -Path "dist\Avanovis\*" -DestinationPath $zip -Force
-          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
-          "$hash  Avanovis-$ver-windows-x64-portable.zip" | Set-Content -Encoding ascii "$zip.sha256"
 
-      - name: Build Inno Setup installer (.exe)
-        shell: pwsh
-        run: |
-          $ver = "${{ steps.ver.outputs.version }}"
-          $iscc = Get-Command iscc -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
-          if (-not $iscc) {
-            foreach ($cand in @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe")) {
-              if (Test-Path $cand) { $iscc = $cand; break }
-            }
-          }
-          if (-not $iscc) {
-            choco install innosetup -y --no-progress
-            foreach ($cand in @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe")) {
-              if (Test-Path $cand) { $iscc = $cand; break }
-            }
-          }
-          if (-not $iscc) { throw "ISCC.exe not found" }
-          & $iscc "/DAppVersion=$ver" "packaging\installer.iss"
-          $setup = "dist\Avanovis-$ver-windows-x64-setup.exe"
-          if (-not (Test-Path $setup)) { throw "Missing $setup" }
-          Copy-Item $setup "win-out\"
-          $hash = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLower()
-          "$hash  Avanovis-$ver-windows-x64-setup.exe" | Set-Content -Encoding ascii "win-out\Avanovis-$ver-windows-x64-setup.exe.sha256"
-          Get-ChildItem win-out
+          $exe = "target\release\avanovis.exe"
+          if (-not (Test-Path $exe)) { throw "Missing $exe" }
+
+          $setupSrc = Get-ChildItem "target\release\bundle\nsis" -Filter "*.exe" | Select-Object -First 1
+          if (-not $setupSrc) { throw "Missing NSIS setup installer" }
+
+          $setupOut = "win-out\Avanovis-$ver-windows-x64-setup.exe"
+          Copy-Item $setupSrc.FullName $setupOut
+          $setupHash = (Get-FileHash $setupOut -Algorithm SHA256).Hash.ToLower()
+          "$setupHash  Avanovis-$ver-windows-x64-setup.exe" | Set-Content -Encoding ascii "$setupOut.sha256"
+
+          $portableDir = "portable-stage"
+          New-Item -ItemType Directory -Force -Path $portableDir | Out-Null
+          Copy-Item $exe "$portableDir\Avanovis.exe"
+          $zipOut = "win-out\Avanovis-$ver-windows-x64-portable.zip"
+          Compress-Archive -Path "$portableDir\*" -DestinationPath $zipOut -Force
+          $zipHash = (Get-FileHash $zipOut -Algorithm SHA256).Hash.ToLower()
+          "$zipHash  Avanovis-$ver-windows-x64-portable.zip" | Set-Content -Encoding ascii "$zipOut.sha256"
+
+          Get-ChildItem win-out | Format-Table Name, Length
 
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
@@ -189,20 +201,25 @@ jobs:
           VER="${{ needs.build-linux.outputs.version }}"
           ls -lh release-assets
           cat > /tmp/release_notes.md <<NOTES
-          نسخه آماده نصب **آوانویس (Avanovis) ${TAG}** برای **اوبونتو (Wayland)** و **ویندوز (۱۰ و ۱۱)**.
+          نسخه جدید و یکپارچه **آوانویس (Avanovis) ${TAG}** — کاملاً بازنویسی‌شده روی **Tauri v2 (Rust)** برای **اوبونتو (Wayland)** و **ویندوز (۱۰ و ۱۱)** بدون نیاز به Python یا PyInstaller.
 
           ### دانلود و نصب
-          - **اوبونتو / دبیان:**
+          - **اوبونتو / دبیان (`.deb`):**
             \`\`\`bash
-            sudo apt install ./avanovis_${VER}_all.deb
+            sudo apt install ./avanovis_${VER}_amd64.deb
             \`\`\`
-          - **ویندوز ۱۰ و ۱۱ (نصاب خودکار):** \`Avanovis-${VER}-windows-x64-setup.exe\` (بدون نیاز به نصب پایتون یا دسترسی ادمین)
-          - **ویندوز ۱۰ و ۱۱ (نسخه پرتابل):** \`Avanovis-${VER}-windows-x64-portable.zip\`
+          - **ویندوز ۱۰ و ۱۱ (نصاب سبک NSIS):** \`Avanovis-${VER}-windows-x64-setup.exe\` (بدون نیاز به دسترسی ادمین)
+          - **ویندوز ۱۰ و ۱۱ (نسخه پرتابل تک‌فایل):** \`Avanovis-${VER}-windows-x64-portable.zip\`
 
-          ### تغییرات نسخه ${TAG}
-          - رفع کامل باگ حالت تاریک در منوهای کشویی (\`select\`) با پیاده‌سازی dropdown اختصاصی هماهنگ با تم تاریک و روشن
-          - ارتقای پنجره کوچک شناور به حالت همیشه-رو (\`Always on Top\`) واقعی روی GNOME/Wayland (از طریق XWayland helper) و ویندوز (Win32 \`WS_EX_TOPMOST | WS_EX_NOACTIVATE\`) با قابلیت جابه‌جایی، ذخیره موقعیت، دکمه پین و بستن/لغو بدون دزدیدن فوکوس تایپ
-          - اضافه شدن نسخه کامل **ویندوز ۱۰ و ۱۱** با هسته مشترک، System Tray، شورتکات سراسری (\`RegisterHotKey\`)، ضبط صدا (\`sounddevice\`) و درج مستقیم یونیکد (\`SendInput\`)
+          > **نکته برای ویندوز (هشدار SmartScreen):** چون این نسخه رایگان و بدون گواهی امضای دیجیتال پولی است، در اولین اجرا ممکن است ویندوز پیام **«Windows protected your PC»** نشان دهد. روی **More info** و سپس **Run anyway** کلیک کنید.
+
+          ### مهم‌ترین تغییرات نسخه ${TAG}
+          - **معماری یکپارچه Tauri v2 + Rust:** حذف کامل PyInstaller و دو کدبیس جداگانه، حجم بسیار کمتر، سرعت بالاتر و کاهش شدید هشدارهای کاذب آنتی‌ویروس ویندوز
+          - **حفظ ۱۰۰٪ ظاهر و امکانات نسخه قبل:** رابط کاربری فارسی و RTL با فونت آفلاین Vazirmatn، تم تاریک/روشن بدون باگ منوهای کشویی، ضبط زنده دو‌زبانه با \`gemini-transcribe-live-1\`، تبدیل فایل با \`gemini-transcribe-1\`، موتور تمیزکاری مستقل (Gemini و APIهای سازگار با OpenAI مثل 9Router و Ollama) با دو دکمه مجزا و بازگشت به متن خام
+          - **پنجره شناور (Floating Pill) همیشه-رو:** بدون دزدیدن فوکوس تایپ روی ویندوز (\`WS_EX_TOPMOST | WS_EX_NOACTIVATE | WM_MOUSEACTIVATE\`) و اوبونتو GNOME Wayland (XWayland) همراه با جابه‌جایی، ذخیره موقعیت، دکمه پین/بستن و سازگاری با DPIهای ۱۲۵٪ و ۱۵۰٪
+          - **درج مستقیم یونیکد و گزینه جایگزین در ویندوز:** تایپ مستقیم فارسی/انگلیسی با \`SendInput KEYEVENTF_UNICODE\` (شامل نیم‌فاصله) به همراه گزینه **«کلیپ‌بورد + پیست»** در تنظیمات برای برنامه‌هایی که تایپ مستقیم را نمی‌پذیرند
+          - **راهنمای شروع سریع (Onboarding):** در اولین اجرا راهنمای ساده و فارسی برای دریافت و ثبت کلید Gemini API نمایش داده می‌شود
+          - **Drag & Drop بومی فایل‌های صوتی:** کشیدن و رها کردن فایل صوتی روی پنجره آوانویس مستقیماً تبدیل را آغاز می‌کند
           NOTES
           REPO="${{ github.repository }}"
           if gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
@@ -210,6 +227,6 @@ jobs:
           else
             gh release create "$TAG" release-assets/* \
               -R "$REPO" \
-              --title "آوانویس ${TAG} (Avanovis — Ubuntu & Windows)" \
+              --title "آوانویس ${TAG} (Avanovis — Tauri v2 / Ubuntu & Windows)" \
               --notes-file /tmp/release_notes.md
           fi
