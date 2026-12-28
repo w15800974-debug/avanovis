@@ -4,7 +4,7 @@ APP_NAME = "آوانویس"
 APP_NAME_EN = "Avanovis"
 APP_ID = "io.github.avanovis.App"
 APP_OBJECT_PATH = "/io/github/avanovis/App"
-APP_VERSION = "1.0.1"
+APP_VERSION = "1.1.0"
 
 AUTHOR_NAME = "علی حاجیان (Ali Hajjian)"
 AUTHOR_GITHUB_URL = "https://github.com/w15800974-debug"

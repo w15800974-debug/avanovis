@@ -6,6 +6,7 @@ import copy
 import json
 import os
 import stat
+import sys
 import tempfile
 import threading
 import time
@@ -34,6 +35,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "copy_to_clipboard": True,
     "auto_clean_on_dictation": True,
     "show_floating_pill": True,
+    "overlay_pinned": True,
+    "overlay_x": -1,
+    "overlay_y": -1,
     "minimize_to_tray": True,
     "autostart": False,
     "portal_restore_token": "",
@@ -132,15 +136,23 @@ SUGGESTED_TECH_VOCAB: list[str] = [
 
 
 def get_config_dir() -> Path:
-    base = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
-    path = Path(base) / "avanovis"
+    if sys.platform == "win32":
+        base = os.environ.get("APPDATA") or str(Path.home() / "AppData" / "Roaming")
+        path = Path(base) / "Avanovis"
+    else:
+        base = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
+        path = Path(base) / "avanovis"
     path.mkdir(parents=True, exist_ok=True)
     return path
 
 
 def get_data_dir() -> Path:
-    base = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
-    path = Path(base) / "avanovis"
+    if sys.platform == "win32":
+        base = os.environ.get("LOCALAPPDATA") or os.environ.get("APPDATA") or str(Path.home() / "AppData" / "Local")
+        path = Path(base) / "Avanovis"
+    else:
+        base = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
+        path = Path(base) / "avanovis"
     path.mkdir(parents=True, exist_ok=True)
     return path
 
@@ -239,7 +251,8 @@ class ConfigStore:
                     self._data[key] = bool(value)
                 elif isinstance(default_val, int):
                     try:
-                        self._data[key] = max(1, int(value))
+                        val = int(value)
+                        self._data[key] = val if key in ("overlay_x", "overlay_y") else max(1, val)
                     except (TypeError, ValueError):
                         pass
                 elif key == "stt_custom_vocabulary":

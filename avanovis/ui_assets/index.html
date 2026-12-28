@@ -56,6 +56,7 @@
           <div class="shortcut-hint-label">شورتکات سراسری</div>
           <kbd id="sidebar-shortcut-kbd" dir="ltr">Super + Alt + R</kbd>
         </div>
+        <button id="btn-toggle-pill" class="secondary-btn compact-btn full-w">نمایش / مخفی نوار شناور</button>
         <button id="theme-cycle-btn" class="ghost-btn compact-btn full-w">
           <span id="theme-cycle-label">پوسته: سیستم</span>
         </button>
@@ -468,7 +469,11 @@
             </label>
             <label class="switch-row">
               <input type="checkbox" id="cfg-show-floating-pill" />
-              <span>نمایش نوار شناور ضبط روی صفحه</span>
+              <span>فعال‌سازی نوار شناور ضبط روی صفحه</span>
+            </label>
+            <label class="switch-row">
+              <input type="checkbox" id="cfg-overlay-pinned" />
+              <span>ثابت ماندن نوار شناور روی همه پنجره‌ها (Pin)</span>
             </label>
             <label class="switch-row">
               <input type="checkbox" id="cfg-minimize-to-tray" />
@@ -476,7 +481,7 @@
             </label>
             <label class="switch-row">
               <input type="checkbox" id="cfg-autostart" />
-              <span>اجرای خودکار هنگام ورود به اوبونتو</span>
+              <span id="lbl-autostart">اجرای خودکار هنگام ورود به سیستم</span>
             </label>
             <label class="switch-row">
               <input type="checkbox" id="cfg-notify-complete" />
@@ -486,16 +491,16 @@
         </div>
 
         <div class="card">
-          <h3 class="section-title">شورتکات سراسری و درج مستقیم در Wayland</h3>
+          <h3 class="section-title" id="lbl-system-wide-title">شورتکات سراسری و درج مستقیم</h3>
           <div class="grid-2">
             <div class="field">
               <label>شورتکات شروع/توقف ضبط</label>
               <div class="input-with-btn">
                 <input type="text" id="cfg-global-shortcut" dir="ltr" placeholder="<Super><Alt>r" />
                 <button id="btn-capture-shortcut" class="secondary-btn compact-btn">ضبط کلید</button>
-                <button id="btn-apply-shortcut" class="primary-btn compact-btn">ثبت در GNOME</button>
+                <button id="btn-apply-shortcut" class="primary-btn compact-btn">ثبت شورتکات</button>
               </div>
-              <div class="field-hint">
+              <div class="field-hint" id="cli-hint-row">
                 دستور CLI برای سایر میزکارهای Wayland (KDE / Sway / Hyprland):
                 <code id="cli-cmd-code" dir="ltr">avanovis --toggle-record</code>
               </div>
@@ -550,7 +555,7 @@
           <h1>آوانویس <span class="about-en" dir="ltr">Avanovis</span></h1>
           <div class="about-version" id="about-version">نسخه 1.0.0</div>
           <p class="about-desc">
-            اپلیکیشن دسکتاپ سبک، سریع و حرفه‌ای تبدیل صوت به متن فارسی و انگلیسی برای اوبونتو (سازگار با Wayland)،
+            اپلیکیشن دسکتاپ سبک، سریع و حرفه‌ای تبدیل صوت به متن فارسی و انگلیسی برای اوبونتو (سازگار با Wayland) و ویندوز (۱۰ و ۱۱)،
             مجهز به ضبط زنده با <code dir="ltr">gemini-transcribe-live-1</code>، تبدیل فایل با <code dir="ltr">gemini-transcribe-1</code>
             و موتور مستقل تمیزکاری متن با پشتیبانی از Gemini و APIهای سازگار با OpenAI.
           </p>
@@ -569,13 +574,13 @@
 
           <div class="about-links">
             <button class="secondary-btn ext-link" data-url="https://github.com/w15800974-debug/avanovis">مخزن پروژه در GitHub</button>
-            <button class="ghost-btn ext-link" data-url="https://github.com/w15800974-debug/avanovis/releases">دانلود آخرین نسخه (.deb)</button>
+            <button class="ghost-btn ext-link" data-url="https://github.com/w15800974-debug/avanovis/releases">دانلود آخرین نسخه (Ubuntu / Windows)</button>
           </div>
 
           <div class="about-badges">
             <span>Ubuntu Wayland Native</span>
-            <span>GTK3 + WebKit2GTK 4.1</span>
-            <span>StatusNotifier Tray</span>
+            <span>Windows 10 &amp; 11</span>
+            <span>Always-On-Top Pill</span>
             <span>Zero-CORS Native Backend</span>
             <span>فونت وزیرمتن (OFL-1.1)</span>
             <span>مجوز MIT</span>

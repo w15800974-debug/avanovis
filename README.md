@@ -32,8 +32,16 @@
 آخرین فایل `.deb` را از بخش [Releases](https://github.com/w15800974-debug/avanovis/releases) دانلود کرده و نصب کنید:
 
 ```bash
-sudo apt install ./avanovis_1.0.1_all.deb
+sudo apt install ./avanovis_1.1.0_all.deb
 ```
+
+## نصب روی ویندوز (۱۰ و ۱۱)
+
+از بخش [Releases](https://github.com/w15800974-debug/avanovis/releases) یکی از فایل‌های زیر را دانلود و اجرا کنید (بدون نیاز به نصب پایتون یا دسترسی ادمین):
+- **نصاب استاندارد:** `Avanovis-1.1.0-windows-x64-setup.exe`
+- **نسخه پرتابل:** `Avanovis-1.1.0-windows-x64-portable.zip`
+
+امکانات ویندوز شامل همان رابط کاربری ۱۰۰٪ فارسی و RTL (با Edge WebView2)، سینی سیستم (`pystray`)، شورتکات سراسری (`RegisterHotKey`)، پنجره کوچک شناور همیشه-رو بدون دزدیدن فوکوس (`WS_EX_TOPMOST | WS_EX_NOACTIVATE`) و درج مستقیم متن یونیکد فارسی/انگلیسی (`SendInput`) است.
 
 سپس از منوی برنامه‌ها **آوانویس** را اجرا کنید یا در ترمینال بنویسید:
 

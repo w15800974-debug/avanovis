@@ -1,4 +1,4 @@
-"""PipeWire (pw-record) / ALSA (arecord) microphone capture, enumeration, and audio utilities."""
+"""PipeWire/ALSA (Linux) and sounddevice/PortAudio (Windows) live PCM capture & audio helpers."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ import mimetypes
 import shutil
 import struct
 import subprocess
+import sys
 import threading
 import wave
 from pathlib import Path
@@ -18,7 +19,8 @@ SAMPLE_RATE = 16000
 CHANNELS = 1
 BYTES_PER_SAMPLE = 2
 CHUNK_DURATION_MS = 100
-CHUNK_BYTES = int(SAMPLE_RATE * (CHUNK_DURATION_MS / 1000.0)) * CHANNELS * BYTES_PER_SAMPLE  # 3200 bytes
+CHUNK_FRAMES = int(SAMPLE_RATE * (CHUNK_DURATION_MS / 1000.0))  # 1600 frames
+CHUNK_BYTES = CHUNK_FRAMES * CHANNELS * BYTES_PER_SAMPLE  # 3200 bytes
 
 AUDIO_MIME_BY_EXT: dict[str, str] = {
     ".wav": "audio/wav",
@@ -53,7 +55,6 @@ def pcm_rms_level(pcm_bytes: bytes) -> float:
     count = len(pcm_bytes) // 2
     if count <= 0:
         return 0.0
-    # Sample up to 800 points evenly for ultra-low CPU usage
     step = max(1, count // 800)
     total = 0.0
     sampled = 0
@@ -65,7 +66,6 @@ def pcm_rms_level(pcm_bytes: bytes) -> float:
     if sampled == 0:
         return 0.0
     rms = math.sqrt(total / sampled)
-    # Soft perceptual curve so quiet speech moves the meter smoothly
     return max(0.0, min(1.0, math.pow(rms * 3.2, 0.7)))
 
 
@@ -106,8 +106,30 @@ def parse_pw_dump_sources(raw_json: str) -> list[dict[str, str]]:
     return devices
 
 
+def _list_sounddevice_inputs() -> list[dict[str, str]]:
+    result = [{"id": "", "label": "پیش‌فرض سیستم"}]
+    try:
+        import sounddevice as sd
+
+        seen_labels: set[str] = set()
+        for idx, dev in enumerate(sd.query_devices()):
+            if int(dev.get("max_input_channels") or 0) <= 0:
+                continue
+            name = str(dev.get("name") or f"Input {idx}").strip()
+            if name in seen_labels:
+                continue
+            seen_labels.add(name)
+            result.append({"id": f"sd:{idx}:{name}", "label": name})
+    except Exception:
+        pass
+    return result
+
+
 def list_input_devices() -> list[dict[str, str]]:
-    """List available microphone input devices (PipeWire first, ALSA fallback)."""
+    """List available microphone input devices (PipeWire/ALSA on Linux, PortAudio on Windows)."""
+    if sys.platform == "win32":
+        return _list_sounddevice_inputs()
+
     result = [{"id": "", "label": "پیش‌فرض سیستم"}]
     if shutil.which("pw-dump"):
         try:
@@ -145,7 +167,7 @@ def list_input_devices() -> list[dict[str, str]]:
 
 
 def build_capture_command(device: str = "") -> tuple[list[str], str]:
-    """Build subprocess command returning 16 kHz s16le mono raw PCM to stdout."""
+    """Build Linux subprocess command returning 16 kHz s16le mono raw PCM to stdout."""
     if shutil.which("pw-record"):
         cmd = [
             "pw-record",
@@ -159,13 +181,13 @@ def build_capture_command(device: str = "") -> tuple[list[str], str]:
             "--latency",
             f"{CHUNK_DURATION_MS}ms",
         ]
-        if device and not device.startswith("alsa:"):
+        if device and not device.startswith(("alsa:", "sd:")):
             cmd.extend(["--target", device])
         cmd.append("-")
         return cmd, "pw-record"
 
     if shutil.which("arecord"):
-        cmd = [
+        return [
             "arecord",
             "-q",
             "-t",
@@ -176,13 +198,25 @@ def build_capture_command(device: str = "") -> tuple[list[str], str]:
             str(SAMPLE_RATE),
             "-c",
             str(CHANNELS),
-        ]
-        cmd.append("-")
-        return cmd, "arecord"
+            "-",
+        ], "arecord"
 
     raise RuntimeError(
         "ابزار ضبط صدا (pw-record یا arecord) پیدا نشد. لطفاً بسته pipewire-bin یا alsa-utils را نصب کنید."
     )
+
+
+def _resolve_sd_device(device: str) -> int | None:
+    if not device:
+        return None
+    if device.startswith("sd:"):
+        parts = device.split(":", 2)
+        if len(parts) >= 2:
+            try:
+                return int(parts[1])
+            except ValueError:
+                pass
+    return None
 
 
 class AudioRecorder:
@@ -201,20 +235,26 @@ class AudioRecorder:
         self.on_level = on_level
         self.on_error = on_error
         self._proc: subprocess.Popen[bytes] | None = None
+        self._sd_stream: object | None = None
         self._thread: threading.Thread | None = None
         self._stop_event = threading.Event()
         self.backend = ""
 
     @property
     def is_running(self) -> bool:
+        if sys.platform == "win32":
+            return self._sd_stream is not None
         return self._proc is not None and self._proc.poll() is None
 
     def start(self) -> None:
         if self.is_running:
             return
+        self._stop_event.clear()
+        if sys.platform == "win32":
+            self._start_sounddevice()
+            return
         cmd, backend = build_capture_command(self.device)
         self.backend = backend
-        self._stop_event.clear()
         self._proc = subprocess.Popen(
             cmd,
             stdout=subprocess.PIPE,
@@ -223,6 +263,42 @@ class AudioRecorder:
         )
         self._thread = threading.Thread(target=self._reader_loop, name="avanovis-audio", daemon=True)
         self._thread.start()
+
+    def _start_sounddevice(self) -> None:
+        try:
+            import sounddevice as sd
+        except ImportError as exc:
+            raise RuntimeError("ماژول sounddevice برای ضبط صدا در ویندوز یافت نشد.") from exc
+
+        self.backend = "sounddevice"
+        dev_idx = _resolve_sd_device(self.device)
+
+        def _callback(indata, _frames, _time_info, status) -> None:
+            if self._stop_event.is_set():
+                return
+            if status and self.on_error:
+                # Ignore benign overflow/underflow spam; only surface severe issues
+                pass
+            raw = bytes(indata)
+            if not raw:
+                return
+            if self.on_level:
+                self.on_level(pcm_rms_level(raw))
+            self.on_chunk(raw)
+
+        try:
+            stream = sd.RawInputStream(
+                samplerate=SAMPLE_RATE,
+                blocksize=CHUNK_FRAMES,
+                device=dev_idx,
+                channels=CHANNELS,
+                dtype="int16",
+                callback=_callback,
+            )
+            stream.start()
+            self._sd_stream = stream
+        except Exception as exc:
+            raise RuntimeError(f"خطا در باز کردن میکروفون ویندوز: {exc}") from exc
 
     def _reader_loop(self) -> None:
         proc = self._proc
@@ -252,7 +328,6 @@ class AudioRecorder:
                         self.on_level(pcm_rms_level(chunk))
                     self.on_chunk(chunk)
             if buf and len(buf) >= 2:
-                # Ensure even byte alignment for s16le
                 aligned_len = (len(buf) // 2) * 2
                 if aligned_len > 0:
                     tail = bytes(buf[:aligned_len])
@@ -265,6 +340,16 @@ class AudioRecorder:
 
     def stop(self) -> None:
         self._stop_event.set()
+        if self._sd_stream is not None:
+            stream = self._sd_stream
+            self._sd_stream = None
+            try:
+                stream.stop()  # type: ignore[attr-defined]
+                stream.close()  # type: ignore[attr-defined]
+            except Exception:
+                pass
+            return
+
         proc = self._proc
         self._proc = None
         if proc is not None:

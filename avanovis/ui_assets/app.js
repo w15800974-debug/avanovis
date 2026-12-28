@@ -28,7 +28,7 @@
     themeMedia: window.matchMedia("(prefers-color-scheme: dark)"),
   };
 
-  // --- IPC Bridge ---
+  // --- IPC Bridge (Linux WebKit2GTK + Windows Edge WebView2) ---
   function callBackend(action, payload = {}) {
     return new Promise((resolve) => {
       const reqId = state.reqSeq++;
@@ -36,6 +36,11 @@
       const msg = JSON.stringify({ action, reqId, payload });
       if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.avanovis) {
         window.webkit.messageHandlers.avanovis.postMessage(msg);
+      } else if (window.pywebview && window.pywebview.api && window.pywebview.api.post_message) {
+        Promise.resolve(window.pywebview.api.post_message(msg)).catch((err) => {
+          state.pendingRpc.delete(reqId);
+          resolve({ ok: false, error: String(err) });
+        });
       } else {
         state.pendingRpc.delete(reqId);
         resolve({ ok: false, error: "ارتباط با هسته برنامه برقرار نیست." });
@@ -95,6 +100,11 @@
     } else if (event === "diagnostics") {
       state.diagnostics = payload || {};
       renderDiagnostics();
+    } else if (event === "config_updated") {
+      if (payload && payload.config) {
+        state.config = payload.config;
+        syncUiFromConfig();
+      }
     } else if (event === "navigate") {
       if (payload && payload.tab) switchTab(payload.tab);
     } else if (event === "toast") {
@@ -592,6 +602,7 @@
     $("cfg-restore-clipboard").checked = Boolean(c.restore_clipboard);
     $("cfg-auto-clean-dictation").checked = Boolean(c.auto_clean_on_dictation);
     $("cfg-show-floating-pill").checked = Boolean(c.show_floating_pill);
+    $("cfg-overlay-pinned").checked = Boolean(c.overlay_pinned !== false);
     $("cfg-minimize-to-tray").checked = Boolean(c.minimize_to_tray);
     $("cfg-autostart").checked = Boolean(c.autostart);
     $("cfg-notify-complete").checked = Boolean(c.notify_on_complete);
@@ -599,6 +610,159 @@
     renderDevices();
     renderVocabChips();
     renderDiagnostics();
+    refreshAllCustomSelects();
+  }
+
+  // --- Custom Themed Dropdowns (bulletproof Dark/Light across WebKit2GTK & WebView2) ---
+  const customSelectMap = new WeakMap();
+
+  function closeAllCustomSelects(except = null) {
+    document.querySelectorAll(".custom-select.is-open").forEach((el) => {
+      if (el !== except) el.classList.remove("is-open", "open-up");
+    });
+  }
+
+  function refreshCustomSelect(sel) {
+    if (!sel) return;
+    const api = customSelectMap.get(sel);
+    if (api) api.sync();
+  }
+
+  function refreshAllCustomSelects() {
+    document.querySelectorAll("select").forEach((sel) => refreshCustomSelect(sel));
+  }
+
+  function enhanceSelects() {
+    document.querySelectorAll("select").forEach((sel) => {
+      if (customSelectMap.has(sel)) {
+        refreshCustomSelect(sel);
+        return;
+      }
+      const wrapper = document.createElement("div");
+      wrapper.className = "custom-select";
+      sel.parentNode.insertBefore(wrapper, sel);
+      wrapper.appendChild(sel);
+      sel.classList.add("native-select-hidden");
+      sel.tabIndex = -1;
+
+      const trigger = document.createElement("button");
+      trigger.type = "button";
+      trigger.className = "custom-select-trigger";
+      trigger.setAttribute("aria-haspopup", "listbox");
+      trigger.setAttribute("aria-expanded", "false");
+      trigger.innerHTML =
+        `<span class="custom-select-label" dir="auto"></span>` +
+        `<svg class="custom-select-chevron" viewBox="0 0 24 24"><path d="M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41Z"/></svg>`;
+      const labelSpan = trigger.querySelector(".custom-select-label");
+
+      const menu = document.createElement("div");
+      menu.className = "custom-select-menu";
+      menu.setAttribute("role", "listbox");
+
+      wrapper.appendChild(trigger);
+      wrapper.appendChild(menu);
+
+      let focusedIdx = -1;
+
+      function sync() {
+        const opts = Array.from(sel.options);
+        const curIdx = sel.selectedIndex;
+        const curOpt = curIdx >= 0 ? opts[curIdx] : null;
+        labelSpan.textContent = curOpt ? curOpt.textContent : "انتخاب کنید...";
+        trigger.disabled = Boolean(sel.disabled);
+        menu.innerHTML = "";
+        opts.forEach((opt, idx) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "custom-select-option";
+          btn.setAttribute("role", "option");
+          btn.disabled = Boolean(opt.disabled);
+          if (idx === curIdx) {
+            btn.classList.add("is-selected");
+            btn.setAttribute("aria-selected", "true");
+          }
+          btn.innerHTML = `<span dir="auto">${escapeHtml(opt.textContent)}</span><span class="custom-select-check">✓</span>`;
+          btn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            if (opt.disabled) return;
+            sel.value = opt.value;
+            sel.dispatchEvent(new Event("change", { bubbles: true }));
+            wrapper.classList.remove("is-open", "open-up");
+            trigger.setAttribute("aria-expanded", "false");
+            sync();
+          });
+          menu.appendChild(btn);
+        });
+      }
+
+      function toggleOpen() {
+        if (sel.disabled) return;
+        const willOpen = !wrapper.classList.contains("is-open");
+        closeAllCustomSelects(wrapper);
+        if (!willOpen) {
+          wrapper.classList.remove("is-open", "open-up");
+          trigger.setAttribute("aria-expanded", "false");
+          return;
+        }
+        sync();
+        const rect = trigger.getBoundingClientRect();
+        const spaceBelow = window.innerHeight - rect.bottom;
+        wrapper.classList.toggle("open-up", spaceBelow < 220 && rect.top > 220);
+        wrapper.classList.add("is-open");
+        trigger.setAttribute("aria-expanded", "true");
+        focusedIdx = Math.max(0, sel.selectedIndex);
+        highlightFocused();
+      }
+
+      function highlightFocused() {
+        const items = Array.from(menu.querySelectorAll(".custom-select-option"));
+        items.forEach((it, idx) => it.classList.toggle("is-focused", idx === focusedIdx));
+        if (items[focusedIdx]) items[focusedIdx].scrollIntoView({ block: "nearest" });
+      }
+
+      trigger.addEventListener("click", (e) => {
+        e.stopPropagation();
+        toggleOpen();
+      });
+      trigger.addEventListener("keydown", (e) => {
+        const items = Array.from(menu.querySelectorAll(".custom-select-option"));
+        if (e.key === "Escape") {
+          wrapper.classList.remove("is-open", "open-up");
+          trigger.setAttribute("aria-expanded", "false");
+          return;
+        }
+        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+          e.preventDefault();
+          if (!wrapper.classList.contains("is-open")) {
+            toggleOpen();
+            return;
+          }
+          const delta = e.key === "ArrowDown" ? 1 : -1;
+          focusedIdx = Math.max(0, Math.min(items.length - 1, focusedIdx + delta));
+          highlightFocused();
+        } else if (e.key === "Enter" || e.key === " ") {
+          if (wrapper.classList.contains("is-open") && items[focusedIdx]) {
+            e.preventDefault();
+            items[focusedIdx].click();
+          }
+        }
+      });
+
+      sel.addEventListener("change", sync);
+      const obs = new MutationObserver(sync);
+      obs.observe(sel, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled", "selected"] });
+
+      customSelectMap.set(sel, { sync });
+      sync();
+    });
+
+    if (!window.__avanovisSelectGlobalWired) {
+      window.__avanovisSelectGlobalWired = true;
+      document.addEventListener("click", () => closeAllCustomSelects(null));
+      window.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") closeAllCustomSelects(null);
+      });
+    }
   }
 
   function setSegmentedValue(containerId, level) {
@@ -667,6 +831,7 @@
       .map((d) => `<option value="${escapeHtml(d.id)}">${escapeHtml(d.label)}</option>`)
       .join("");
     sel.value = state.config.mic_device || "";
+    refreshCustomSelect(sel);
   }
 
   function renderVocabChips() {
@@ -690,8 +855,35 @@
 
   function renderDiagnostics() {
     const d = state.diagnostics || {};
+    const isWin = d.platform === "win32" || state.app.platform === "win32";
     $("cli-cmd-code").textContent = d.cli_command || "avanovis --toggle-record";
+    $("lbl-autostart").textContent = isWin
+      ? "اجرای خودکار هنگام ورود به ویندوز"
+      : "اجرای خودکار هنگام ورود به اوبونتو";
+    $("lbl-system-wide-title").textContent = isWin
+      ? "شورتکات سراسری و درج مستقیم در ویندوز"
+      : "شورتکات سراسری و درج مستقیم در Wayland";
+    $("btn-apply-shortcut").textContent = isWin ? "ثبت در ویندوز" : "ثبت در GNOME";
+    $("cli-hint-row").classList.toggle("hidden", isWin);
+
     const badges = [];
+    if (isWin) {
+      badges.push(`<span class="diag-badge ok">سیستم: Windows 10/11</span>`);
+      badges.push(`<span class="diag-badge ok">ضبط صدا: PortAudio (sounddevice)</span>`);
+      badges.push(`<span class="diag-badge ok">کلیپ‌بورد: Win32 Unicode</span>`);
+      badges.push(
+        d.win_hotkey_bound
+          ? `<span class="diag-badge ok">شورتکات ویندوز: ثبت‌شده</span>`
+          : `<span class="diag-badge warn">شورتکات ویندوز: ثبت‌نشده</span>`
+      );
+      badges.push(`<span class="diag-badge ok">درج خودکار: Win32 SendInput</span>`);
+      $("diag-badges").innerHTML = badges.join("");
+      $("btn-authorize-portal").classList.add("hidden");
+      $("diag-tip").textContent =
+        "در ویندوز، شورتکات سراسری و درج مستقیم متن فارسی/انگلیسی به‌صورت بومی و مستقل از چیدمان صفحه‌کلید فعال است.";
+      return;
+    }
+
     badges.push(
       d.session_type === "wayland"
         ? `<span class="diag-badge ok">نشست: Wayland</span>`
@@ -789,7 +981,8 @@
       })
     );
 
-    // Theme cycle
+    // Theme cycle & Floating pill toggle
+    $("btn-toggle-pill").addEventListener("click", () => callBackend("toggle_pill"));
     $("theme-cycle-btn").addEventListener("click", async () => {
       const order = ["system", "dark", "light"];
       const cur = state.config.theme || "system";
@@ -1213,7 +1406,8 @@
         state.config.global_shortcut = $("cfg-global-shortcut").value.trim();
         state.config.global_shortcut_enabled = $("cfg-global-shortcut-enabled").checked;
         syncUiFromConfig();
-        toast("شورتکات سراسری در GNOME ثبت شد.", "success");
+        const isWin = state.diagnostics.platform === "win32" || state.app.platform === "win32";
+        toast(isWin ? "شورتکات سراسری در ویندوز ثبت شد." : "شورتکات سراسری در GNOME ثبت شد.", "success");
       } else {
         toast(res.error || "ثبت شورتکات ناموفق بود.", "error");
       }
@@ -1249,6 +1443,7 @@
         restore_clipboard: $("cfg-restore-clipboard").checked,
         auto_clean_on_dictation: $("cfg-auto-clean-dictation").checked,
         show_floating_pill: $("cfg-show-floating-pill").checked,
+        overlay_pinned: $("cfg-overlay-pinned").checked,
         minimize_to_tray: $("cfg-minimize-to-tray").checked,
         autostart: $("cfg-autostart").checked,
         notify_on_complete: $("cfg-notify-complete").checked,
@@ -1258,8 +1453,25 @@
 
   // --- Boot ---
   async function boot() {
+    enhanceSelects();
     wireEvents();
     drawWaveform();
+    // Wait briefly if running under Windows pywebview before API object is injected
+    const hasWebkit = Boolean(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.avanovis);
+    const hasPywebview = Boolean(window.pywebview && window.pywebview.api && window.pywebview.api.post_message);
+    if (!hasWebkit && !hasPywebview) {
+      await new Promise((resolve) => {
+        const timer = setTimeout(resolve, 2500);
+        window.addEventListener(
+          "pywebviewready",
+          () => {
+            clearTimeout(timer);
+            resolve();
+          },
+          { once: true }
+        );
+      });
+    }
     const data = await callBackend("bootstrap");
     if (!data || !data.config) return;
     state.app = data.app || {};
@@ -1269,7 +1481,7 @@
     state.diagnostics = data.diagnostics || {};
     state.presets = data.presets || state.presets;
 
-    $("about-version").textContent = `نسخه ${state.app.version || "1.0.0"}`;
+    $("about-version").textContent = `نسخه ${state.app.version || "1.1.0"}`;
     populatePresets();
     syncUiFromConfig();
     updateHistoryBadge();

@@ -11,6 +11,7 @@ from pathlib import Path
 
 from avanovis.audio import detect_audio_mime, parse_pw_dump_sources, pcm_rms_level, pcm_to_wav_bytes
 from avanovis.config import ConfigStore, HistoryStore
+from avanovis.platform_win import MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, format_shortcut_display as format_shortcut_win, parse_shortcut_win
 from avanovis.wayland import format_gsettings_array, format_shortcut_display, parse_gsettings_array
 
 
@@ -19,12 +20,24 @@ class TestConfigAndHistory(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             cfg_path = Path(td) / "config.json"
             store = ConfigStore(path=cfg_path)
-            store.update({"gemini_api_key": "secret-123", "stt_custom_vocabulary": ["Docker", " Docker ", "", "API"]})
-            mode = stat.S_IMODE(cfg_path.stat().st_mode)
-            self.assertEqual(mode, 0o600)
+            store.update(
+                {
+                    "gemini_api_key": "secret-123",
+                    "stt_custom_vocabulary": ["Docker", " Docker ", "", "API"],
+                    "overlay_pinned": True,
+                    "overlay_x": 140,
+                    "overlay_y": 80,
+                }
+            )
+            if os.name != "nt":
+                mode = stat.S_IMODE(cfg_path.stat().st_mode)
+                self.assertEqual(mode, 0o600)
             reloaded = ConfigStore(path=cfg_path)
             self.assertEqual(reloaded.get("gemini_api_key"), "secret-123")
             self.assertEqual(reloaded.get("stt_custom_vocabulary"), ["Docker", "API"])
+            self.assertEqual(reloaded.get("overlay_pinned"), True)
+            self.assertEqual(reloaded.get("overlay_x"), 140)
+            self.assertEqual(reloaded.get("overlay_y"), 80)
 
     def test_history_preserves_raw_and_reverts(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -70,6 +83,12 @@ class TestAudioAndWayland(unittest.TestCase):
         self.assertEqual(parse_gsettings_array("@as []"), [])
         self.assertEqual(format_shortcut_display("<Super><Alt>r"), "Super + Alt + R")
         self.assertEqual(format_shortcut_display("<Control><Shift>space"), "Ctrl + Shift + Space")
+
+    def test_windows_shortcut_parser(self) -> None:
+        self.assertEqual(parse_shortcut_win("<Super><Alt>r"), (MOD_WIN | MOD_ALT | MOD_NOREPEAT, ord("R")))
+        self.assertEqual(parse_shortcut_win("<Control><Shift>space"), (MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT, 0x20))
+        self.assertIsNone(parse_shortcut_win("<Alt>"))
+        self.assertEqual(format_shortcut_win("<Super><Alt>r"), "Win + Alt + R")
 
 
 if __name__ == "__main__":

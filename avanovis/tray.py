@@ -123,6 +123,7 @@ class SystemTray:
         *,
         on_toggle_record: Callable[[], None],
         on_cancel_record: Callable[[], None],
+        on_toggle_pill: Callable[[], None] | None = None,
         on_show_window: Callable[[], None],
         on_open_tab: Callable[[str], None],
         on_copy_last: Callable[[], None],
@@ -130,6 +131,7 @@ class SystemTray:
     ) -> None:
         self._on_toggle_record = on_toggle_record
         self._on_cancel_record = on_cancel_record
+        self._on_toggle_pill = on_toggle_pill
         self._on_show_window = on_show_window
         self._on_open_tab = on_open_tab
         self._on_copy_last = on_copy_last
@@ -244,6 +246,7 @@ class SystemTray:
         items.extend(
             [
                 (10, {"type": GLib.Variant("s", "separator")}),
+                (8, {"label": GLib.Variant("s", "نمایش / مخفی نوار شناور"), "enabled": GLib.Variant("b", True)}),
                 (3, {"label": GLib.Variant("s", "باز کردن آوانویس"), "enabled": GLib.Variant("b", True)}),
                 (4, {"label": GLib.Variant("s", "تبدیل فایل صوتی"), "enabled": GLib.Variant("b", True)}),
                 (5, {"label": GLib.Variant("s", "کپی آخرین متن"), "enabled": GLib.Variant("b", self._has_last)}),
@@ -329,6 +332,8 @@ class SystemTray:
             GLib.idle_add(self._on_toggle_record)
         elif item_id == 2:
             GLib.idle_add(self._on_cancel_record)
+        elif item_id == 8 and self._on_toggle_pill:
+            GLib.idle_add(self._on_toggle_pill)
         elif item_id == 3:
             GLib.idle_add(self._on_show_window)
         elif item_id == 4:

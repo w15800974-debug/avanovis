@@ -1,14 +1,12 @@
-"""Core orchestrator bridging WebKit UI, Gemini Live/File STT, Cleanup Engine, Tray, Overlay, and Wayland."""
+"""Cross-platform orchestrator bridging WebKit/WebView2 UI, Gemini Live/File STT, Cleanup Engine, Tray, and Overlay."""
 
 from __future__ import annotations
 
-import json
+import sys
 import threading
 import time
 from pathlib import Path
 from typing import Any, Callable
-
-from gi.repository import GLib
 
 from . import (
     APP_NAME,
@@ -31,20 +29,40 @@ from .cleanup import (
 from .config import OPENAI_PRESETS, SUGGESTED_TECH_VOCAB, ConfigStore, HistoryStore
 from .gemini_live import GeminiLiveSession
 from .gemini_transcribe import GeminiFileTranscriber, TranscriptionError
-from .overlay import FloatingPillOverlay
-from .tray import SystemTray
-from .wayland import (
-    PasteController,
-    apply_gnome_shortcut,
-    copy_to_clipboard,
-    format_shortcut_display,
-    open_external_url,
-    set_autostart,
-)
+
+IS_WINDOWS = sys.platform == "win32"
+
+if IS_WINDOWS:
+    from .platform_win import (
+        copy_to_clipboard,
+        format_shortcut_display,
+        open_external_url,
+        set_autostart,
+    )
+    from .tray_win import WindowsSystemTray as _TrayClass
+
+    def _schedule_ui(fn: Callable[..., Any], *args: Any) -> None:
+        fn(*args)
+else:
+    from gi.repository import GLib
+
+    from .overlay import create_pill_overlay
+    from .tray import SystemTray as _TrayClass
+    from .wayland import (
+        PasteController,
+        apply_gnome_shortcut,
+        copy_to_clipboard,
+        format_shortcut_display,
+        open_external_url,
+        set_autostart,
+    )
+
+    def _schedule_ui(fn: Callable[..., Any], *args: Any) -> None:
+        GLib.idle_add(fn, *args)
 
 
 class AppController:
-    """Thread-safe controller handling all application actions and pushing events to UI."""
+    """Thread-safe controller handling all application actions across Ubuntu Wayland and Windows."""
 
     def __init__(
         self,
@@ -53,6 +71,10 @@ class AppController:
         on_quit: Callable[[], None],
         on_emit_ui: Callable[[str, dict[str, Any]], None],
         on_pick_audio_file: Callable[[Callable[[str], None]], None],
+        on_theme_changed: Callable[[str], None] | None = None,
+        paste_ctrl_override: Any = None,
+        overlay_override: Any = None,
+        hotkey_mgr_override: Any = None,
     ) -> None:
         self.config = ConfigStore()
         self.history = HistoryStore(max_items=self.config.get("max_history_items", 200))
@@ -60,12 +82,35 @@ class AppController:
         self._on_quit = on_quit
         self._on_emit_ui = on_emit_ui
         self._on_pick_audio_file = on_pick_audio_file
+        self._on_theme_changed = on_theme_changed
+        self._hotkey_mgr = hotkey_mgr_override
 
-        self.paste_ctrl = PasteController(on_portal_token=self._save_portal_token)
-        self.overlay = FloatingPillOverlay(on_stop=self.stop_recording, on_cancel=self.cancel_recording)
-        self.tray = SystemTray(
+        if paste_ctrl_override is not None:
+            self.paste_ctrl = paste_ctrl_override
+        else:
+            self.paste_ctrl = PasteController(on_portal_token=self._save_portal_token)
+
+        if overlay_override is not None:
+            self.overlay = overlay_override
+        else:
+            self.overlay = create_pill_overlay(
+                on_start=lambda: self.start_recording(from_shortcut=True),
+                on_stop=self.stop_recording,
+                on_cancel=self.cancel_recording,
+                on_close=self.on_pill_closed,
+                on_toggle_pin=self.on_pill_pin_changed,
+                on_moved=self.on_pill_moved,
+                initial_pos=(
+                    int(self.config.get("overlay_x", -1)),
+                    int(self.config.get("overlay_y", -1)),
+                ),
+                pinned=bool(self.config.get("overlay_pinned", True)),
+            )
+
+        self.tray = _TrayClass(
             on_toggle_record=lambda: self.toggle_recording(from_shortcut=True),
             on_cancel_record=self.cancel_recording,
+            on_toggle_pill=self.toggle_pill_visibility,
             on_show_window=self._on_show_window,
             on_open_tab=self._open_tab,
             on_copy_last=self.copy_last_transcript,
@@ -73,7 +118,7 @@ class AppController:
         )
 
         self._lock = threading.Lock()
-        self._state = "idle"  # "idle" | "connecting" | "recording" | "cleaning"
+        self._state = "idle"
         self._live_session: GeminiLiveSession | None = None
         self._recorder: AudioRecorder | None = None
         self._record_started_at = 0.0
@@ -83,7 +128,6 @@ class AppController:
         self._file_cancel = threading.Event()
         self._last_text = ""
 
-        # Seed last text from history if present
         items = self.history.list_items()
         if items:
             first = items[0]
@@ -96,28 +140,62 @@ class AppController:
     def start_services(self) -> None:
         self.tray.start()
         self._sync_tray()
-        # Ensure GNOME shortcut matches saved config silently
+
+        # Register global shortcut cleanly per OS
         if self.config.get("global_shortcut_enabled", True):
-            sc = self.config.get("global_shortcut", "<Super><Alt>r")
+            sc = str(self.config.get("global_shortcut") or "<Super><Alt>r")
             if sc:
+                if IS_WINDOWS and self._hotkey_mgr is not None:
+                    self._hotkey_mgr.apply(sc, enabled=True)
+                elif not IS_WINDOWS:
+                    threading.Thread(
+                        target=lambda: apply_gnome_shortcut(sc, enabled=True),
+                        daemon=True,
+                    ).start()
+
+        # Keep pinned floating pill visible right on startup
+        if self.config.get("show_floating_pill", True) and self.config.get("overlay_pinned", True):
+            _schedule_ui(self.overlay.show_state, "idle", "")
+
+        # Linux Wayland Portal silent session restore
+        if not IS_WINDOWS:
+            tok = self.config.get("portal_restore_token", "")
+            if tok and hasattr(self.paste_ctrl, "portal"):
                 threading.Thread(
-                    target=lambda: apply_gnome_shortcut(sc, enabled=True),
+                    target=lambda: self.paste_ctrl.portal.authorize(tok),
                     daemon=True,
                 ).start()
-        # Silently restore Wayland RemoteDesktop portal session if already approved previously
-        tok = self.config.get("portal_restore_token", "")
-        if tok:
-            threading.Thread(
-                target=lambda: self.paste_ctrl.portal.authorize(tok),
-                daemon=True,
-            ).start()
 
     def shutdown(self) -> None:
         self.cancel_recording()
         self._file_cancel.set()
-        self.overlay.hide()
+        if hasattr(self.overlay, "close"):
+            self.overlay.close()
+        else:
+            self.overlay.hide()
         self.tray.stop()
         self.paste_ctrl.close()
+
+    # --- Floating Pill Callbacks ---
+
+    def toggle_pill_visibility(self) -> None:
+        if getattr(self.overlay, "is_visible", False):
+            _schedule_ui(self.overlay.hide)
+        else:
+            _schedule_ui(self.overlay.show_state, self._state, "")
+
+    def on_pill_closed(self) -> None:
+        # User explicitly closed the pill -> keep app alive in System Tray
+        pass
+
+    def on_pill_pin_changed(self, pinned: bool) -> None:
+        updated = self.config.update({"overlay_pinned": bool(pinned)})
+        self.overlay.set_pinned(bool(pinned))
+        self._emit("config_updated", {"config": updated})
+
+    def on_pill_moved(self, x: int, y: int) -> None:
+        if x >= 0 and y >= 0:
+            self.config.update({"overlay_x": int(x), "overlay_y": int(y)})
 
     def _save_portal_token(self, token: str) -> None:
         if token:
@@ -125,10 +203,14 @@ class AppController:
             self._emit("diagnostics", self.paste_ctrl.diagnostics())
 
     def _emit(self, event: str, payload: dict[str, Any]) -> None:
-        GLib.idle_add(self._on_emit_ui, event, payload)
+        _schedule_ui(self._on_emit_ui, event, payload)
 
     def _notify(self, title: str, body: str, urgency: str = "normal") -> None:
         if not self.config.get("notify_on_complete", True) and urgency != "critical":
+            return
+        if IS_WINDOWS:
+            if hasattr(self.tray, "notify"):
+                self.tray.notify(title, body)
             return
         try:
             import gi
@@ -155,12 +237,19 @@ class AppController:
             if self.config.get("global_shortcut_enabled", True)
             else ""
         )
-        GLib.idle_add(self.tray.update_state, self._state, shortcut_disp, bool(self._last_text))
+        _schedule_ui(self.tray.update_state, self._state, shortcut_disp, bool(self._last_text))
 
     def _set_state(self, state: str) -> None:
         self._state = state
         self._sync_tray()
         self._emit("state", {"state": state})
+
+    def _apply_shortcut(self, binding: str, enabled: bool) -> dict[str, Any]:
+        if IS_WINDOWS:
+            if self._hotkey_mgr is None:
+                return {"ok": False, "error": "مدیر شورتکات ویندوز در دسترس نیست."}
+            return self._hotkey_mgr.apply(binding, enabled=enabled)
+        return apply_gnome_shortcut(binding, enabled=enabled)
 
     def copy_last_transcript(self) -> None:
         if self._last_text:
@@ -168,6 +257,8 @@ class AppController:
             self._notify(APP_NAME, "آخرین متن در کلیپ‌بورد کپی شد.")
 
     def get_bootstrap_data(self) -> dict[str, Any]:
+        diag = self.paste_ctrl.diagnostics()
+        diag.setdefault("platform", sys.platform)
         return {
             "app": {
                 "name": APP_NAME,
@@ -178,11 +269,12 @@ class AppController:
                 "repo_url": REPO_URL,
                 "live_model": MODEL_TRANSCRIBE_LIVE,
                 "file_model": MODEL_TRANSCRIBE_FILE,
+                "platform": sys.platform,
             },
             "config": self.config.get_all(),
             "history": self.history.list_items(),
             "devices": list_input_devices(),
-            "diagnostics": self.paste_ctrl.diagnostics(),
+            "diagnostics": diag,
             "presets": {
                 "openai": OPENAI_PRESETS,
                 "gemini_cleanup": GEMINI_CLEANUP_PRESETS,
@@ -220,9 +312,11 @@ class AppController:
             self._record_started_at = time.monotonic()
             self._set_state("connecting")
 
-        show_pill = bool(self.config.get("show_floating_pill", True)) and from_shortcut
+        show_pill = bool(self.config.get("show_floating_pill", True)) and (
+            from_shortcut or getattr(self.overlay, "is_visible", False)
+        )
         if show_pill:
-            GLib.idle_add(self.overlay.show_state, "connecting", "در حال اتصال به Gemini...")
+            _schedule_ui(self.overlay.show_state, "connecting", "در حال اتصال به Gemini...")
 
         self._emit("live_reset", {"from_shortcut": from_shortcut})
 
@@ -265,13 +359,13 @@ class AppController:
                 return
             self._set_state("recording")
             from_sc = self._record_from_shortcut
-        if from_sc and self.config.get("show_floating_pill", True):
-            GLib.idle_add(self.overlay.show_state, "recording", "")
+        if self.config.get("show_floating_pill", True) and (from_sc or getattr(self.overlay, "is_visible", False)):
+            _schedule_ui(self.overlay.show_state, "recording", "")
 
     def _on_audio_level(self, level: float) -> None:
         self._emit("audio_level", {"level": round(level, 3)})
-        if self._record_from_shortcut and self.config.get("show_floating_pill", True):
-            GLib.idle_add(self.overlay.update_level, level)
+        if self.config.get("show_floating_pill", True) and getattr(self.overlay, "is_visible", False):
+            _schedule_ui(self.overlay.update_level, level)
 
     def _on_audio_error(self, message: str) -> None:
         self._emit("toast", {"kind": "error", "message": f"میکروفون: {message}"})
@@ -279,24 +373,23 @@ class AppController:
     def _on_live_interim(self, text: str) -> None:
         self._record_interim = text
         self._emit("live_interim", {"text": text})
-        if self._record_from_shortcut and self.config.get("show_floating_pill", True):
-            GLib.idle_add(self.overlay.update_caption, text)
+        if self.config.get("show_floating_pill", True) and getattr(self.overlay, "is_visible", False):
+            _schedule_ui(self.overlay.update_caption, text)
 
     def _on_live_final(self, full_buffer: str, lang: str) -> None:
         self._record_raw_buffer = full_buffer
         self._record_interim = ""
         self._emit("live_final", {"text": full_buffer, "language": lang})
-        if self._record_from_shortcut and self.config.get("show_floating_pill", True):
-            GLib.idle_add(self.overlay.update_caption, full_buffer)
+        if self.config.get("show_floating_pill", True) and getattr(self.overlay, "is_visible", False):
+            _schedule_ui(self.overlay.update_caption, full_buffer)
 
     def _on_live_error(self, message: str) -> None:
         self._emit("toast", {"kind": "error", "message": message})
-        if self._record_from_shortcut and self.config.get("show_floating_pill", True):
-            GLib.idle_add(self.overlay.show_state, "error", message, 2600)
+        if self.config.get("show_floating_pill", True) and getattr(self.overlay, "is_visible", False):
+            _schedule_ui(self.overlay.show_state, "error", message, 2600)
         self._notify(APP_NAME, message, urgency="critical")
 
     def _on_live_done(self, _final_text: str) -> None:
-        # Finalization is orchestrated in stop_recording worker thread
         pass
 
     def stop_recording(self) -> dict[str, Any]:
@@ -311,8 +404,11 @@ class AppController:
             self._live_session = None
             self._set_state("cleaning")
 
-        if from_sc and self.config.get("show_floating_pill", True):
-            GLib.idle_add(self.overlay.show_state, "cleaning", "در حال نهایی‌سازی متن...")
+        pill_active = bool(self.config.get("show_floating_pill", True)) and (
+            from_sc or getattr(self.overlay, "is_visible", False)
+        )
+        if pill_active:
+            _schedule_ui(self.overlay.show_state, "cleaning", "در حال نهایی‌سازی متن...")
 
         def _finalize() -> None:
             try:
@@ -324,16 +420,21 @@ class AppController:
                 if not raw_text and self._record_raw_buffer.strip():
                     raw_text = self._record_raw_buffer.strip()
 
+                cfg = self.config.get_all()
+                pinned = bool(cfg.get("overlay_pinned", True))
+
                 if not raw_text:
-                    if from_sc and self.config.get("show_floating_pill", True):
-                        GLib.idle_add(self.overlay.hide)
+                    if pill_active:
+                        if pinned:
+                            _schedule_ui(self.overlay.show_state, "idle", "")
+                        else:
+                            _schedule_ui(self.overlay.hide)
                     self._emit("toast", {"kind": "info", "message": "صدایی تشخیص داده نشد."})
                     return
 
                 cleaned_text = ""
                 active_variant = "raw"
                 cleanup_meta: dict[str, Any] = {}
-                cfg = self.config.get_all()
                 fix_en = bool(cfg.get("cleanup_fix_english", True))
                 clean_t = bool(cfg.get("cleanup_clean_text", True))
                 should_clean = (
@@ -342,8 +443,8 @@ class AppController:
                 )
 
                 if should_clean:
-                    if from_sc and cfg.get("show_floating_pill", True):
-                        GLib.idle_add(self.overlay.show_state, "cleaning", "در حال تمیزکاری متن...")
+                    if pill_active:
+                        _schedule_ui(self.overlay.show_state, "cleaning", "در حال تمیزکاری متن...")
                     try:
                         c_res = cleanup_text(
                             text=raw_text,
@@ -383,9 +484,9 @@ class AppController:
                 self._last_text = output_text
                 self._emit("transcription_complete", {"entry": entry})
 
-                # Hide floating pill BEFORE synthesizing Ctrl+V so focus returns cleanly to target window
-                if from_sc and cfg.get("show_floating_pill", True):
-                    GLib.idle_add(self.overlay.hide)
+                # Keep pinned pill visibly on top (accept_focus=False so target window retains focus!)
+                if pill_active and not pinned:
+                    _schedule_ui(self.overlay.hide)
 
                 if from_sc:
                     paste_res = self.paste_ctrl.paste_text(
@@ -397,12 +498,15 @@ class AppController:
                         restore_token=str(cfg.get("portal_restore_token", "")),
                     )
                     if paste_res.get("pasted"):
+                        if pill_active and pinned:
+                            _schedule_ui(self.overlay.show_state, "done", "متن در پنجره فعال درج شد.", 1800)
                         self._notify(APP_NAME, "متن در پنجره فعال درج شد.")
                     elif paste_res.get("copied"):
-                        self._notify(
-                            APP_NAME,
-                            "متن در کلیپ‌بورد کپی شد — برای درج Ctrl+V را بزنید.",
-                        )
+                        if pill_active and pinned:
+                            _schedule_ui(self.overlay.show_state, "done", "در کلیپ‌بورد کپی شد (Ctrl+V)", 2400)
+                        self._notify(APP_NAME, "متن در کلیپ‌بورد کپی شد — برای درج Ctrl+V را بزنید.")
+                elif pill_active and pinned:
+                    _schedule_ui(self.overlay.show_state, "done", "رونویسی آماده است.", 1600)
             finally:
                 with self._lock:
                     self._set_state("idle")
@@ -423,7 +527,10 @@ class AppController:
             recorder.stop()
         if session is not None:
             session.cancel()
-        GLib.idle_add(self.overlay.hide)
+        if self.config.get("overlay_pinned", True) and getattr(self.overlay, "is_visible", False):
+            _schedule_ui(self.overlay.show_state, "idle", "")
+        else:
+            _schedule_ui(self.overlay.hide)
         if was_active:
             self._emit("live_cancelled", {})
         return {"ok": True}
@@ -452,7 +559,6 @@ class AppController:
                 transcriber = GeminiFileTranscriber(api_key=api_key)
                 mode = str(cfg.get("stt_file_mode", "verbatim"))
                 diarization = bool(cfg.get("stt_file_diarization", False)) and mode != "smart"
-                # Note: gemini-transcribe-1 supports custom_vocabulary alongside diarization
                 res = transcriber.transcribe(
                     path,
                     language_codes=self.config.language_codes(),
@@ -534,6 +640,8 @@ class AppController:
     # --- UI Action Dispatch ---
 
     def handle_ui_message(self, raw_json: str) -> None:
+        import json
+
         try:
             msg = json.loads(raw_json)
         except json.JSONDecodeError:
@@ -552,32 +660,51 @@ class AppController:
             old_sc = self.config.get("global_shortcut")
             old_sc_en = self.config.get("global_shortcut_enabled")
             old_auto = self.config.get("autostart")
+            old_theme = self.config.get("theme")
+            old_pinned = self.config.get("overlay_pinned")
+            old_show_pill = self.config.get("show_floating_pill")
+
             updated = self.config.update(data if isinstance(data, dict) else {})
             if (
                 updated.get("global_shortcut") != old_sc
                 or updated.get("global_shortcut_enabled") != old_sc_en
             ):
-                apply_gnome_shortcut(
+                self._apply_shortcut(
                     str(updated.get("global_shortcut") or ""),
                     enabled=bool(updated.get("global_shortcut_enabled", True)),
                 )
             if updated.get("autostart") != old_auto:
                 set_autostart(bool(updated.get("autostart", False)))
+            if updated.get("theme") != old_theme and self._on_theme_changed:
+                _schedule_ui(self._on_theme_changed, str(updated.get("theme") or "system"))
+            if updated.get("overlay_pinned") != old_pinned:
+                _schedule_ui(self.overlay.set_pinned, bool(updated.get("overlay_pinned", True)))
+            if updated.get("show_floating_pill") != old_show_pill or updated.get("overlay_pinned") != old_pinned:
+                if updated.get("show_floating_pill", True) and updated.get("overlay_pinned", True):
+                    _schedule_ui(self.overlay.show_state, self._state, "")
+                elif not updated.get("show_floating_pill", True) and self._state == "idle":
+                    _schedule_ui(self.overlay.hide)
+
             self._sync_tray()
-            _reply({"ok": True, "config": updated, "diagnostics": self.paste_ctrl.diagnostics()})
+            diag = self.paste_ctrl.diagnostics()
+            diag.setdefault("platform", sys.platform)
+            _reply({"ok": True, "config": updated, "diagnostics": diag})
         elif action == "start_record":
             _reply(self.start_recording(from_shortcut=False))
         elif action == "stop_record":
             _reply(self.stop_recording())
         elif action == "cancel_record":
             _reply(self.cancel_recording())
+        elif action == "toggle_pill":
+            self.toggle_pill_visibility()
+            _reply({"ok": True, "visible": bool(getattr(self.overlay, "is_visible", False))})
         elif action == "pick_audio_file":
             def _picked(path: str) -> None:
                 if path:
                     self.transcribe_file(path)
                 _reply({"ok": bool(path), "path": path})
 
-            GLib.idle_add(self._on_pick_audio_file, _picked)
+            _schedule_ui(self._on_pick_audio_file, _picked)
         elif action == "transcribe_file_path":
             _reply(self.transcribe_file(str(data.get("path") or "")))
         elif action == "cancel_file":
@@ -607,16 +734,24 @@ class AppController:
             ok = copy_to_clipboard(str(data.get("text") or ""))
             _reply({"ok": ok})
         elif action == "refresh_devices":
-            _reply({"devices": list_input_devices(), "diagnostics": self.paste_ctrl.diagnostics()})
+            diag = self.paste_ctrl.diagnostics()
+            diag.setdefault("platform", sys.platform)
+            _reply({"devices": list_input_devices(), "diagnostics": diag})
         elif action == "apply_shortcut":
             binding = str(data.get("binding") or "")
             enabled = bool(data.get("enabled", True))
-            res = apply_gnome_shortcut(binding, enabled=enabled)
+            res = self._apply_shortcut(binding, enabled=enabled)
             if res.get("ok"):
                 self.config.update({"global_shortcut": binding, "global_shortcut_enabled": enabled})
                 self._sync_tray()
-            _reply({**res, "diagnostics": self.paste_ctrl.diagnostics()})
+            diag = self.paste_ctrl.diagnostics()
+            diag.setdefault("platform", sys.platform)
+            _reply({**res, "diagnostics": diag})
         elif action == "authorize_portal":
+            if IS_WINDOWS:
+                _reply({"ok": True, "diagnostics": self.paste_ctrl.diagnostics()})
+                return
+
             def _auth() -> None:
                 tok = str(self.config.get("portal_restore_token") or "")
                 res = self.paste_ctrl.portal.authorize(tok)

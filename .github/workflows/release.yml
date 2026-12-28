@@ -1,4 +1,4 @@
-name: Build & Release Debian Package
+name: Build & Release (Ubuntu .deb + Windows)
 
 on:
   push:
@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v1.0.0)"
+        description: "Release tag (e.g. v1.1.0)"
         required: false
         type: string
 
@@ -17,8 +17,11 @@ permissions:
   contents: write
 
 jobs:
-  test-and-build-deb:
+  build-linux:
     runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.ver.outputs.tag }}
+      version: ${{ steps.ver.outputs.version }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -53,21 +56,17 @@ jobs:
           chmod +x packaging/build_deb.sh bin/avanovis
           ./packaging/build_deb.sh "${{ steps.ver.outputs.version }}" dist
 
-      - name: Validate .deb structure & installability metadata
+      - name: Validate .deb structure & checksum
         run: |
           DEB="dist/avanovis_${{ steps.ver.outputs.version }}_all.deb"
           test -f "$DEB"
-          echo "=== Contents ==="
-          dpkg-deb --contents "$DEB"
-          echo "=== Info ==="
-          dpkg-deb --info "$DEB"
-          # Ensure required files exist inside package
           dpkg-deb --contents "$DEB" | grep -q "./usr/bin/avanovis"
+          dpkg-deb --contents "$DEB" | grep -q "./usr/lib/avanovis/avanovis/overlay_x11.py"
           dpkg-deb --contents "$DEB" | grep -q "./usr/share/applications/avanovis.desktop"
           dpkg-deb --contents "$DEB" | grep -q "./usr/share/avanovis/ui/index.html"
+          dpkg-deb --contents "$DEB" | grep -q "./usr/share/avanovis/ui/pill.html"
           dpkg-deb --contents "$DEB" | grep -q "./usr/share/avanovis/ui/fonts/Vazirmatn-Regular.ttf"
           dpkg-deb --contents "$DEB" | grep -q "./usr/share/avanovis/icons/avanovis-tray-idle.svg"
-          # Compute SHA256 checksum
           (cd dist && sha256sum "avanovis_${{ steps.ver.outputs.version }}_all.deb" > "avanovis_${{ steps.ver.outputs.version }}_all.deb.sha256")
           cat "dist/avanovis_${{ steps.ver.outputs.version }}_all.deb.sha256"
 
@@ -77,41 +76,138 @@ jobs:
           sudo apt-get install -y "./dist/avanovis_${{ steps.ver.outputs.version }}_all.deb"
           avanovis --version
           avanovis --help >/dev/null
-          /usr/bin/python3 -c "import sys; sys.path.insert(0, '/usr/lib/avanovis'); import avanovis.app, avanovis.bridge, avanovis.tray, avanovis.overlay, avanovis.wayland, avanovis.gemini_live, avanovis.gemini_transcribe, avanovis.cleanup; print('Installed imports OK')"
+          /usr/bin/python3 -c "import sys; sys.path.insert(0, '/usr/lib/avanovis'); import avanovis.app, avanovis.bridge, avanovis.tray, avanovis.overlay, avanovis.overlay_x11, avanovis.wayland, avanovis.gemini_live, avanovis.gemini_transcribe, avanovis.cleanup; print('Installed Linux imports OK')"
 
-      - name: Upload .deb artifact
+      - name: Upload Ubuntu .deb artifact
         uses: actions/upload-artifact@v4
         with:
-          name: avanovis-deb
+          name: avanovis-linux
           path: dist/*
 
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Determine package version
+        id: ver
+        shell: pwsh
+        run: |
+          $ref = "${{ github.ref }}"
+          $inputTag = "${{ github.event.inputs.tag }}"
+          if ($ref.StartsWith("refs/tags/v")) {
+            $tag = $ref.Substring("refs/tags/".Length)
+          } elseif ($inputTag) {
+            $tag = $inputTag
+          } else {
+            $v = python -c "from avanovis import APP_VERSION; print(APP_VERSION)"
+            $tag = "v$v"
+          }
+          $cleanVer = $tag.TrimStart("v")
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          "version=$cleanVer" >> $env:GITHUB_OUTPUT
+
+      - name: Install Windows dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-win.txt
+
+      - name: Verify Python syntax & run unit tests on Windows
+        run: |
+          python -m compileall -q avanovis tests
+          python -m unittest discover -s tests -v
+
+      - name: Build standalone Windows app with PyInstaller
+        run: |
+          pyinstaller packaging/avanovis.spec --noconfirm --clean
+
+      - name: Verify Windows executable & create portable zip
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.ver.outputs.version }}"
+          $exe = "dist\Avanovis\Avanovis.exe"
+          if (-not (Test-Path $exe)) { throw "Missing $exe" }
+          New-Item -ItemType Directory -Force -Path "win-out" | Out-Null
+          $zip = "win-out\Avanovis-$ver-windows-x64-portable.zip"
+          Compress-Archive -Path "dist\Avanovis\*" -DestinationPath $zip -Force
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          "$hash  Avanovis-$ver-windows-x64-portable.zip" | Set-Content -Encoding ascii "$zip.sha256"
+
+      - name: Build Inno Setup installer (.exe)
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.ver.outputs.version }}"
+          $iscc = Get-Command iscc -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
+          if (-not $iscc) {
+            foreach ($cand in @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe")) {
+              if (Test-Path $cand) { $iscc = $cand; break }
+            }
+          }
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            foreach ($cand in @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe")) {
+              if (Test-Path $cand) { $iscc = $cand; break }
+            }
+          }
+          if (-not $iscc) { throw "ISCC.exe not found" }
+          & $iscc "/DAppVersion=$ver" "packaging\installer.iss"
+          $setup = "dist\Avanovis-$ver-windows-x64-setup.exe"
+          if (-not (Test-Path $setup)) { throw "Missing $setup" }
+          Copy-Item $setup "win-out\"
+          $hash = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLower()
+          "$hash  Avanovis-$ver-windows-x64-setup.exe" | Set-Content -Encoding ascii "win-out\Avanovis-$ver-windows-x64-setup.exe.sha256"
+          Get-ChildItem win-out
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: avanovis-windows
+          path: win-out/*
+
+  publish-release:
+    needs: [build-linux, build-windows]
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="${{ steps.ver.outputs.tag }}"
-          DEB="dist/avanovis_${{ steps.ver.outputs.version }}_all.deb"
-          SHA="${DEB}.sha256"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$DEB" "$SHA" --clobber
-          else
-            cat > /tmp/release_notes.md <<NOTES
-          نسخه آماده نصب **آوانویس (Avanovis) ${TAG}** برای اوبونتو (سازگار با Wayland).
+          TAG="${{ needs.build-linux.outputs.tag }}"
+          VER="${{ needs.build-linux.outputs.version }}"
+          ls -lh release-assets
+          cat > /tmp/release_notes.md <<NOTES
+          نسخه آماده نصب **آوانویس (Avanovis) ${TAG}** برای **اوبونتو (Wayland)** و **ویندوز (۱۰ و ۱۱)**.
 
-          ### نصب سریع
-          \`\`\`bash
-          sudo apt install ./avanovis_${{ steps.ver.outputs.version }}_all.deb
-          \`\`\`
+          ### دانلود و نصب
+          - **اوبونتو / دبیان:**
+            \`\`\`bash
+            sudo apt install ./avanovis_${VER}_all.deb
+            \`\`\`
+          - **ویندوز ۱۰ و ۱۱ (نصاب خودکار):** \`Avanovis-${VER}-windows-x64-setup.exe\` (بدون نیاز به نصب پایتون یا دسترسی ادمین)
+          - **ویندوز ۱۰ و ۱۱ (نسخه پرتابل):** \`Avanovis-${VER}-windows-x64-portable.zip\`
 
-          ### امکانات اصلی
-          - رابط کاربری ۱۰۰٪ فارسی و راست‌به‌چپ (RTL) با فونت وزیرمتن (آفلاین)
-          - ضبط زنده دو‌زبانه فارسی + انگلیسی با \`gemini-transcribe-live-1\`
-          - تبدیل فایل صوتی با \`gemini-transcribe-1\`
-          - شورتکات سراسری، سینی سیستم (System Tray)، نوار شناور ضبط و درج مستقیم در پنجره فعال (Wayland)
-          - موتور مستقل تمیزکاری متن با پشتیبانی از Gemini و هر API سازگار با OpenAI (9Router، Ollama، OpenRouter و...)
+          ### تغییرات نسخه ${TAG}
+          - رفع کامل باگ حالت تاریک در منوهای کشویی (\`select\`) با پیاده‌سازی dropdown اختصاصی هماهنگ با تم تاریک و روشن
+          - ارتقای پنجره کوچک شناور به حالت همیشه-رو (\`Always on Top\`) واقعی روی GNOME/Wayland (از طریق XWayland helper) و ویندوز (Win32 \`WS_EX_TOPMOST | WS_EX_NOACTIVATE\`) با قابلیت جابه‌جایی، ذخیره موقعیت، دکمه پین و بستن/لغو بدون دزدیدن فوکوس تایپ
+          - اضافه شدن نسخه کامل **ویندوز ۱۰ و ۱۱** با هسته مشترک، System Tray، شورتکات سراسری (\`RegisterHotKey\`)، ضبط صدا (\`sounddevice\`) و درج مستقیم یونیکد (\`SendInput\`)
           NOTES
-            gh release create "$TAG" "$DEB" "$SHA" \
-              --title "آوانویس ${TAG} (Avanovis)" \
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber
+          else
+            gh release create "$TAG" release-assets/* \
+              --title "آوانویس ${TAG} (Avanovis — Ubuntu & Windows)" \
               --notes-file /tmp/release_notes.md
           fi

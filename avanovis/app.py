@@ -93,9 +93,39 @@ class AvanovisApplication(Gtk.Application):
             on_quit=self.quit_app,
             on_emit_ui=self.emit_ui_event,
             on_pick_audio_file=self.pick_audio_file,
+            on_theme_changed=self._sync_gtk_theme,
         )
+        self._sync_gtk_theme(self.controller.config.get("theme", "system"))
         self.controller.start_services()
         self._build_window()
+
+    def _sync_gtk_theme(self, mode: str) -> None:
+        settings = Gtk.Settings.get_default()
+        if settings is None:
+            return
+        if mode == "dark":
+            settings.set_property("gtk-application-prefer-dark-theme", True)
+        elif mode == "light":
+            settings.set_property("gtk-application-prefer-dark-theme", False)
+        else:
+            # Respect desktop color-scheme when set to "system"
+            try:
+                bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+                res = bus.call_sync(
+                    "org.freedesktop.portal.Desktop",
+                    "/org/freedesktop/portal/desktop",
+                    "org.freedesktop.portal.Settings",
+                    "Read",
+                    GLib.Variant("(ss)", ("org.freedesktop.appearance", "color-scheme")),
+                    None,
+                    Gio.DBusCallFlags.NONE,
+                    500,
+                    None,
+                )
+                scheme = int(res.unpack()[0])
+                settings.set_property("gtk-application-prefer-dark-theme", scheme == 1)
+            except Exception:
+                pass
 
     def _handle_dbus_call(self, _conn, _sender, _path, _iface, method_name: str, _params, invocation) -> None:
         if method_name == "ToggleRecord" and self.controller:
